@@ -1,11 +1,12 @@
 Metadata-Version: 2.4
 Name: gridplayer
-Version: 0.5.5
+Version: 0.6.0
 Summary: Play videos side-by-side
-Keywords: video,player,vlc,pyqt,Qt5,multimedia
+Keywords: video,player,vlc,pyqt,Qt6,multimedia
 Author: vzhd1701
 Author-email: vzhd1701 <vzhd1701@gmail.com>
 License-Expression: GPL-3.0-or-later
+License-File: LICENSE
 Classifier: Development Status :: 4 - Beta
 Classifier: Intended Audience :: End Users/Desktop
 Classifier: Natural Language :: English
@@ -14,18 +15,23 @@ Classifier: Operating System :: MacOS
 Classifier: Operating System :: Microsoft
 Classifier: Operating System :: Unix
 Classifier: Topic :: Multimedia :: Video :: Display
-Requires-Dist: pyqt5==5.15.11
-Requires-Dist: pyqt5-qt5==5.15.2 ; sys_platform == 'win32'
-Requires-Dist: pyqt5-qt5==5.15.19 ; sys_platform != 'win32'
+Requires-Dist: pyqt6==6.12.1
+Requires-Dist: pyqt6-qt6==6.12.0
 Requires-Dist: pydantic>=2.12.5,<3.0.0
+Requires-Dist: pydantic-extra-types>=2.10.6,<3.0.0
+Requires-Dist: pycountry>=24.6.1
 Requires-Dist: streamlink>=8.4.0,<9.0.0
-Requires-Dist: yt-dlp[default]>=2026.7.4,<2027.0.0
+Requires-Dist: yt-dlp[default,curl-cffi]>=2026.7.4,<2027.0.0
 Requires-Dist: pyobjc-core ; sys_platform == 'darwin'
 Requires-Dist: pyobjc-framework-cocoa ; sys_platform == 'darwin'
-Requires-Dist: pydantic-extra-types>=2.10.6,<3.0.0
-Requires-Python: >=3.10
+Requires-Dist: winrt-runtime>=3.2.1,<4.0.0 ; python_full_version < '3.15' and sys_platform == 'win32'
+Requires-Dist: winrt-windows-foundation>=3.2.1,<4.0.0 ; python_full_version < '3.15' and sys_platform == 'win32'
+Requires-Dist: winrt-windows-media>=3.2.1,<4.0.0 ; python_full_version < '3.15' and sys_platform == 'win32'
+Requires-Dist: winrt-windows-media-playback>=3.2.1,<4.0.0 ; python_full_version < '3.15' and sys_platform == 'win32'
+Requires-Python: >=3.11
 Project-URL: repository, https://github.com/vzhd1701/gridplayer
 Project-URL: changelog, https://github.com/vzhd1701/gridplayer/blob/master/CHANGELOG.md
+Project-URL: issues, https://github.com/vzhd1701/gridplayer/issues
 Description-Content-Type: text/markdown
 
 ![GridPlayer](https://raw.githubusercontent.com/vzhd1701/gridplayer/master/resources/public/logo.svg)
@@ -41,32 +47,42 @@ Description-Content-Type: text/markdown
 [![Screenshot 3](https://raw.githubusercontent.com/vzhd1701/gridplayer/master/resources/public/screenshot-003-thumb.png)](https://raw.githubusercontent.com/vzhd1701/gridplayer/master/resources/public/screenshot-003.png)
 [![Screenshot 4](https://raw.githubusercontent.com/vzhd1701/gridplayer/master/resources/public/screenshot-004-thumb.png)](https://raw.githubusercontent.com/vzhd1701/gridplayer/master/resources/public/screenshot-004.png)
 
+The videos in the screenshots are [Blender's open movies](https://github.com/vzhd1701/gridplayer/blob/master/scripts/screenshots/CREDITS.md) (CC BY).
+
 ## About
 
-Simple VLC-based media player that can play multiple videos at the same time. You can
+Simple media player that can play multiple videos at the same time, with MPV or VLC. You can
 play as many videos as you like, the only limit is your hardware. It supports all video
-formats that VLC supports (which is all of them). You can save your playlist retaining
+formats that MPV and VLC support (which is all of them). You can save your playlist retaining
 information about the position, sound volume, loops, aspect ratio, etc.
 
 ## Features
 
 - Cross-platform (Linux, Mac, and Windows)
-- Support for any video and audio format (VLC)
+- Support for any video and audio format (MPV and VLC)
 - Support for (almost) any streaming
   URLs ([streamlink](https://streamlink.github.io/plugins.html) + [yt-dlp](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md))
+- Play a whole list in one cell: m3u, pls and xspf playlists, folders, YouTube playlists, IPTV channels
+- Cookie support for streams that need a login
+- Skip sponsors and other marked parts of YouTube videos with [SponsorBlock](https://sponsor.ajay.app/)
 - Hardware & software video decoding
 - Control video aspect, playback speed, zoom
-- Set loop fragments with frame percision
+- Set loop fragments with frame precision
 - Configurable grid layout
 - Easy swap videos with drag-n-drop
 - Playlist retains settings for each video
 
 ## Translation
 
-GridPlayer now supports internationalization! Anyone with a handful of free time and
+GridPlayer speaks many languages. Anyone with a handful of free time and
 desire to support this project is [welcome to contribute](https://crowdin.com/project/gridplayer).
-No coding skills or special software required, all dialogs are well documented and
-there are not many strings to translate.
+No coding skills or special software required.
+
+Strings no one has translated yet are translated by AI, so the app is never half
+in English. On Crowdin they are marked as AI suggestions: checking and approving
+them, or writing better ones, is a great way to help. An approved translation
+always replaces the AI's. Settings shows for each language how much people
+have checked.
 
 Huge thanks to [every contributor](https://github.com/vzhd1701/gridplayer#translations)!
 
@@ -74,40 +90,56 @@ Huge thanks to [every contributor](https://github.com/vzhd1701/gridplayer#transl
 
 ### Windows
 
-[![Download Windows Installer](https://raw.githubusercontent.com/vzhd1701/gridplayer/master/resources/public/dl_windows_installer.png)](https://github.com/vzhd1701/gridplayer/releases/download/v0.5.5/GridPlayer-0.5.5-win64-install.exe)
-[![Download Windows Portable](https://raw.githubusercontent.com/vzhd1701/gridplayer/master/resources/public/dl_windows_portable.png)](https://github.com/vzhd1701/gridplayer/releases/download/v0.5.5/GridPlayer-0.5.5-win64-portable.zip)
+[![Download Windows Installer](https://raw.githubusercontent.com/vzhd1701/gridplayer/master/resources/public/dl_windows_installer.png)](https://github.com/vzhd1701/gridplayer/releases/download/v0.6.0/GridPlayer-0.6.0-win64-install.exe)
+[![Download Windows Portable](https://raw.githubusercontent.com/vzhd1701/gridplayer/master/resources/public/dl_windows_portable.png)](https://github.com/vzhd1701/gridplayer/releases/download/v0.6.0/GridPlayer-0.6.0-win64-portable.zip)
+
+For Windows on ARM, get
+[GridPlayer-0.6.0-winarm64-install.exe](https://github.com/vzhd1701/gridplayer/releases/download/v0.6.0/GridPlayer-0.6.0-winarm64-install.exe)
+or [GridPlayer-0.6.0-winarm64-portable.zip](https://github.com/vzhd1701/gridplayer/releases/download/v0.6.0/GridPlayer-0.6.0-winarm64-portable.zip).
 
 Via [scoop](https://scoop.sh/):
 
 ```shell
-$ scoop install gridplayer
+scoop install gridplayer
 ```
 
-**Compatible with Windows 7, 8, 10, 11.**
+**Compatible with 64-bit Windows 10 (1809 or later) and 11.**
 
 ### Linux
 
 [![Get it from the Flathub](https://raw.githubusercontent.com/vzhd1701/gridplayer/master/resources/public/dl_flathub.png)](https://flathub.org/apps/details/com.vzhd1701.gridplayer)
 [![Get it from the Snap Store](https://raw.githubusercontent.com/vzhd1701/gridplayer/master/resources/public/dl_snap.png)](https://snapcraft.io/gridplayer)
-[![Download AppImage](https://raw.githubusercontent.com/vzhd1701/gridplayer/master/resources/public/dl_appimage.png)](https://github.com/vzhd1701/gridplayer/releases/download/v0.5.5/GridPlayer-0.5.5-x86_64.AppImage)
+[![Download AppImage](https://raw.githubusercontent.com/vzhd1701/gridplayer/master/resources/public/dl_appimage.png)](https://github.com/vzhd1701/gridplayer/releases/download/v0.6.0/GridPlayer-0.6.0-x86_64.AppImage)
+
+For ARM (`aarch64`), get
+[GridPlayer-0.6.0-aarch64.AppImage](https://github.com/vzhd1701/gridplayer/releases/download/v0.6.0/GridPlayer-0.6.0-aarch64.AppImage).
 
 **For better system integration install via Flathub.**
 
 #### Note on AppImage
 
-The AppImage was built using Ubuntu Focal Fossa libraries, so compatibility is Ubuntu 20+.
+The AppImage is built on `manylinux_2_34` (glibc 2.34), so it runs on Ubuntu 22.04+, Debian 12+, Fedora 35+,
+RHEL / AlmaLinux / Rocky 9+ and other distros of the same age or newer. The ARM one (`aarch64`) is built on
+`manylinux_2_39` (glibc 2.39): Ubuntu 24.04+, Debian 13+, Fedora 40+, RHEL 10+.
+
+It doesn't need `libfuse2`. Where FUSE isn't there at all, run it with `--appimage-extract-and-run`.
 
 You may need to set execute permissions on AppImage file in order to run it:
 
 ```shell
-$ chmod +x GridPlayer-0.5.5-x86_64.AppImage
+chmod +x GridPlayer-0.6.0-x86_64.AppImage
 ```
 
 ### MacOS
 
-[![Download DMG](https://raw.githubusercontent.com/vzhd1701/gridplayer/master/resources/public/dl_dmg.png)](https://github.com/vzhd1701/gridplayer/releases/download/v0.5.5/GridPlayer.0.5.5_arm64.dmg)
+[![Download DMG](https://raw.githubusercontent.com/vzhd1701/gridplayer/master/resources/public/dl_dmg.png)](https://github.com/vzhd1701/gridplayer/releases/download/v0.6.0/GridPlayer.0.6.0_arm64.dmg)
 
-**DMG image is not signed and targets Apple Silicon (`arm64`).** You will have to add an exception to run this app.
+The button gets the DMG for Apple Silicon (`arm64`). For an Intel Mac, get
+[GridPlayer.0.6.0_intel64.dmg](https://github.com/vzhd1701/gridplayer/releases/download/v0.6.0/GridPlayer.0.6.0_intel64.dmg).
+
+**Needs macOS 14 or later.**
+
+**DMG image is not signed.** You will have to add an exception to run this app.
 
 - [How to open an app that hasn’t been notarized or is from an unidentified developer](https://support.apple.com/en-euro/HT202491)
 - [Open a Mac app from an unidentified developer](https://support.apple.com/guide/mac-help/open-a-mac-app-from-an-unidentified-developer-mh40616/mac)
@@ -115,60 +147,267 @@ $ chmod +x GridPlayer-0.5.5-x86_64.AppImage
 If you get "GridPlayer is damaged and can't be opened" error, run this command in the Terminal app:
 
 ```shell
-$ sudo xattr -rd com.apple.quarantine /Applications/GridPlayer.app
+sudo xattr -rd com.apple.quarantine /Applications/GridPlayer.app
 ```
 
 ### Install with [UV](https://docs.astral.sh/uv/)
 
 ```shell
-$ uv tool install gridplayer
+uv tool install gridplayer
 ```
 
-**Python 3.10 or later required.**
+**Python 3.11 or later required.**
 
-This type of installation will also require VLC installed (Windows & Mac) or a `vlc` package (Linux) present in your
-system.
-Please refer to [VLC official page](https://www.videolan.org/vlc/) for instructions on how to install it.
+On Windows with Python 3.15, media keys work only while GridPlayer is in front: the library they need there
+(`winrt`) has no build for 3.15 yet. Python 3.14 has them in the background too:
+`uv tool install --python 3.14 gridplayer`.
 
-Some distros (e.g. Ubuntu) might also require `libxcb-xinerama0` package.
+This type of installation doesn't come with a player library. It needs libmpv or VLC installed on your system, see
+[libmpv not found](#when-a-mode-isnt-available) for libmpv, or the [VLC official page](https://www.videolan.org/vlc/)
+for VLC (on Linux, the `vlc` package).
+
+Some distros (e.g. Ubuntu) might also require `libxcb-cursor0` package.
 
 ### From source
 
 ```shell
-$ uv tool install git+https://github.com/vzhd1701/gridplayer.git
+uv tool install git+https://github.com/vzhd1701/gridplayer.git
 ```
 
 The same notes about the Python version and external packages from above apply here.
 
+## Command line options
+
+```shell
+gridplayer [options] [FILE|URL ...]
+```
+
+Any arguments that are not options are treated as media files, folders, `.gpls` playlists, media lists (`.m3u`,
+`.m3u8`, `.pls`, `.xspf`), or streaming URLs (`https://`, `rtsp://`, ...) to open on startup. A folder or a media list
+plays in one cell, one file after another. Unrecognized options are rejected with an error; use `--` to open
+dash-prefixed filenames.
+
+| Option                | Description                                                                                                            |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `--user-data-dir PATH` | Store settings and log files in `PATH` instead of the default location. Relative paths are resolved against the current working directory. |
+| `--platform {auto,xcb,wayland}` | Linux only. Display server to run on, in place of the Window system setting: `xcb` (X11 or Xwayland) or `wayland`. `auto` goes by the setting. VLC Hardware needs `xcb`. |
+| `--self-check`        | Check that GridPlayer can play the given files with VLC and MPV, showing and sounding nothing, print what it found and exit. |
+| `--version`           | Show the application version and exit.                                                                                 |
+| `--help`              | Show the available options and exit.                                                                                   |
+
+### User data directory
+
+By default, settings and logs are stored in the system application data directory (see below). On the Windows portable
+build, if a `portable_data` folder exists next to the executable, it is used automatically.
+
+You can point GridPlayer at any directory for its data:
+
+```shell
+# via command line option
+gridplayer --user-data-dir ./my_data
+
+# via environment variable
+export GP_USER_DATA_DIR=/path/to/my_data
+gridplayer
+```
+
+The command line option takes precedence over the environment variable. Setting either one on all platforms and
+installation types stores data in the given directory instead of the standard system location.
+
+### Default data directory locations
+
+Without a custom user data directory, settings (`settings.ini`) and log (`gridplayer.log`) files are stored in the
+standard application data location:
+
+| Platform | Location                                              |
+| -------- | ----------------------------------------------------- |
+| Windows  | `C:\Users\<USER>\AppData\Roaming\vzhd1701\GridPlayer` |
+| Linux    | `~/.local/share/vzhd1701/GridPlayer`                  |
+| macOS    | `~/Library/Application Support/vzhd1701/GridPlayer`   |
+
+**Settings -> Open data folder** opens this directory, whichever package you are running.
+
+On Linux, `XDG_DATA_HOME` is respected instead of `~/.local/share` when set. Sandboxed packages store the directory
+inside their own sandbox: `~/.var/app/com.vzhd1701.gridplayer/data/vzhd1701/GridPlayer` for Flatpak, and
+`~/snap/gridplayer/current/.local/share/vzhd1701/GridPlayer` for Snap.
+
 ## Video Decoder settings
 
-GridPlayer supports two video output modes:
+GridPlayer plays videos with MPV or VLC. The packages come with both, and MPV is the default. Installed
+with UV or from source, it uses whichever you have.
 
-- Hardware (default) mode uses available GPU to render video. This mode offers high performance and is a recommended
-  mode.
-- Software mode is entirely independent of GPU and only uses the CPU to render video. This mode may cause a high CPU
-  load with high-resolution videos.
+Each can decode in two ways:
 
-Due to libvlc software library limitations, video decoding is split into parallel processes. You can control how many
-videos are handled by a single decoder process using the "Videos per process" setting. Setting this option too high may
-cause a high CPU load and application freeze. The optimal value is 4 videos per process.
+- Hardware (default) uses the GPU. It offers high performance and is the recommended choice.
+- Software uses only the CPU. This may cause a high CPU load with high-resolution videos.
 
-There is also "Hardware SP" mode. It handles video decoding within the same process in which GridPlayer runs. It is not
-recommended to use with many videos (>4-6) because it may cause high CPU load and application freeze.
+With VLC you can also choose how videos are split between processes:
 
-Due to OS inter-process restrictions, "Hardware SP" is the only available hardware mode in macOS.
+- Multi-process plays videos in separate processes, 4 to a process by default (the "Videos per
+  process" setting). If VLC crashes on a video, only the videos in its process stop.
+- Single process plays videos inside GridPlayer. It uses a little less memory, but loads many
+  videos more slowly, and a VLC crash closes GridPlayer.
+
+MPV always uses a single process. Due to OS inter-process restrictions, Hardware with VLC is
+single process only on macOS.
+
+When there are more videos than the decoder can keep up with, "Skip frames to play more videos"
+makes MPV play about half the frames of each video instead of slowing down. It doesn't help videos
+with no frames it can skip.
+
+Hardware with MPV can also decode on the CPU and still draw on the GPU ("Decode on the CPU"). On
+a strong CPU this plays the most videos, and it uses less video memory. On Auto, the default, a
+video you open decodes on the CPU only when video memory is running low. That works on Windows 10
+and later, and on Linux with NVIDIA. Elsewhere Auto decodes on the GPU.
+
+If memory keeps growing as you close videos that way, as it can on NVIDIA, turn off "Hand frames
+straight to the GPU". It costs a little more CPU, which only shows once the CPU can't keep up.
+
+### MPV's video output
+
+Hardware with MPV gets the picture to the screen in one of three ways ("Video output"; the **?**
+next to it compares them on your system):
+
+- **Copy** copies each frame back into memory and GridPlayer draws it. It works everywhere and uses the
+  most CPU. The default on Linux.
+- **Shared** draws all the videos with OpenGL on one surface, with no copy. The default on macOS. A
+  change to or from Shared works after a restart.
+- **Direct** lets MPV draw each video into a window of its own, with Direct3D 11 on Windows. It uses
+  the least CPU and video memory, but the edges of the videos flicker while you resize the window.
+  The default on Windows. On Linux it needs X11, and macOS doesn't have it.
+
+"Picture quality" sets how sharp a video looks when it's scaled. Auto uses Fast for small videos and
+High for big ones.
+
+To add your own mpv options, turn on "Use mpv.conf" under Experimental. "Open" makes the file in the
+[data directory](#default-data-directory-locations), and "Check" shows the lines mpv can't use.
+
+### When a mode isn't available
+
+Settings show modes that can't run greyed out, with the reason. Here's how to fix each one.
+
+**libmpv not found:** the packages come with libmpv, so this is for an install with UV or from
+source. MPV needs libmpv, not only the MPV player:
+
+- Windows: there's no official installer. Download an `mpv-dev-x86_64` archive from
+  [mpv-winbuild](https://github.com/shinchiro/mpv-winbuild-cmake/releases), extract
+  `libmpv-2.dll` with [7-Zip](https://www.7-zip.org/) and put it in `%LOCALAPPDATA%\Programs\mpv`, or
+  next to `mpv.exe` if you have MPV on your `PATH`.
+- Linux: install your distribution's libmpv package. On Debian and Ubuntu it's `libmpv2`. It has to be
+  0.37 or later.
+- macOS: `brew install mpv`, or on an Intel Mac `sudo port install mpv` with [MacPorts](https://www.macports.org/).
+
+**VLC not found:** install [VLC](https://www.videolan.org/vlc/).
+
+**libmpv or VLC won't load, or libmpv is too old:** update it to the latest version. It also has to
+match GridPlayer's architecture (x86-64 or ARM64).
+
+**VLC Hardware needs X11:** VLC can't draw into a Wayland window directly. Install Xwayland or
+log in to an X11 session, and GridPlayer will use it. Software and MPV work without it.
+On a Wayland desktop, the Window system setting picks X11 or Wayland. On Auto, GridPlayer runs
+on Wayland where the desktop draws the window frames (KDE, sway and most others, not GNOME).
+VLC Hardware and MPV's Direct video output always run on X11, and the setting shows it. A change
+works after a restart.
+
+## Streaming cookies
+
+Some links won't resolve without a login, especially YouTube with it's *"Sign in to confirm you're not a
+bot"*. GridPlayer can store cookies and pass them to both yt-dlp and Streamlink.
+
+Go to **Settings -> Streaming -> Cookies** and import a `cookies.txt` file, or paste one from the clipboard.
+
+### Exporting cookies from your browser
+
+Export from a private window, and close it when you're done:
+
+1. Open a private browsing window and log in to your site (youtube in this example).
+2. In the same tab, go to `https://www.youtube.com/robots.txt` (any static page on the site).
+3. Export/copy cookies for the site with a browser extension ([FF](https://addons.mozilla.org/en-US/firefox/addon/cookies-txt/), [Chrome](https://chrome.google.com/webstore/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc)).
+4. Close the window **without logging out**. Logging out kills the session you just exported.
+5. Import the `cookies.txt` file into GridPlayer, or paste it.
+
+YouTube rotates cookies on open tabs. If you export from your normal session it will go stale within hours.
+A private window you never reopen has nothing left to rotate them. For the same reason, don't use one
+export in two places at once.
+
+More detail in the [yt-dlp FAQ](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp).
+
+### Where cookies are stored
+
+`cookies.txt` in the [user data directory](#default-data-directory-locations), in the standard Netscape format.
+
+The file isn't encrypted, so treat it like a password. Import only the domains you need, and clear the store when
+you're done with them.
+
+## Network settings
+
+A proxy, an address family and a user agent shared by everything GridPlayer fetches with: yt-dlp,
+Streamlink and the player itself.
+
+Go to **Settings -> Streaming -> Network**.
+
+| Setting | What it does |
+| --- | --- |
+| **Proxy** | `System` follows the machine's own proxy settings. `None` connects directly, ignoring them. `Custom` takes an address of your own. |
+| **Proxy address** | `http://host:port`, or `socks5h://host:port` to resolve names at the proxy rather than locally. |
+| **Request timeout** | How long to wait on a request before giving up. Applies while a link is being resolved, not while it is playing. `Auto` leaves each tool on its own default, which is 20 seconds for both. |
+| **User agent** | How the player identifies itself. `Auto` leaves each tool on its own. A link that came with a user agent of its own keeps it. |
+| **Force IPv4** | Skip IPv6. Fixes a connection that stalls on IPv6 that is offered but does not work, and sites that turn away your IPv6 address. |
+| **Verify TLS certificates** | Turn off only for a proxy that signs traffic with its own certificate. |
+
+### What these apply to
+
+**http and https links only**, apart from the user agent.
+
+The player has no proxy setting it honours everywhere, no way to be held to one address family, and no
+way to be told whose certificates to trust. So when any of those is set, links stop being handed to the
+player and are fetched by GridPlayer instead, then served to the player from `127.0.0.1`.
+
+Links of other kinds — `rtsp`, `rtmp` and so on — are opened by the player itself and go out directly.
+Only the user agent reaches those. If you need those proxied too, proxy the whole machine.
+
+## JavaScript runtime
+
+YouTube scrambles its stream addresses with a script that has to be run to undo. GridPlayer doesn't ship
+an engine to run it with, so if YouTube links stop playing, install one of these and restart:
+
+| Engine | Size | Speed | |
+| --- | --- | --- | --- |
+| **[Deno](https://docs.deno.com/runtime/getting_started/installation/)** | ~110 MB | fastest | Recommended. Sandboxed by default. |
+| **[Node](https://nodejs.org/)** | ~80 MB | fastest | Version 22 or newer. Just as good, and you may have it already. |
+| **[QuickJS](https://github.com/quickjs-ng/quickjs/releases)** (`qjs`) | ~2 MB | ~7x slower | Tiny, but adds a few seconds to every YouTube link. |
+| **[Bun](https://bun.sh/)** | ~90 MB | fast | Version 1.2.11 or newer. |
+
+Any one of them is enough, and GridPlayer uses the best one it finds. It looks in these places, in order:
+
+1. The folder named in **Settings -> Streaming -> Link Resolution -> JavaScript runtime**, if you set one.
+2. The GridPlayer [data directory](#default-data-directory-locations) — drop the binary in next to
+   `settings.ini`. The **Open data folder** button at the bottom of the settings window takes you there.
+3. The usual install locations: your `PATH`, `~/.deno/bin` and `~/.bun/bin`, and on macOS the Homebrew
+   folders (`/opt/homebrew/bin`, `/usr/local/bin`).
+
+Installing an engine the ordinary way is normally all it takes. Two cases need a hand:
+
+- **Snap** can't see anything outside itself, and hidden folders like `~/.deno` are blocked, so put the
+  binary in the data folder.
+- **Node managed by nvm** lives in a folder per version, which nothing can guess. Name it in the settings.
+
+**Settings -> Streaming -> Link Resolution -> Test a YouTube link** names the one that will actually be used and where it is, since only one of several installed ever runs.
+
+Not every link needs one. YouTube often hands out addresses that need no unscrambling at all, and nothing
+else GridPlayer plays uses this. It's worth installing when YouTube specifically starts failing.
 
 ## Known issues
 
-#### Linux (Snap): Error when opening a file from the mounted disk
+### Linux (Snap): Error when opening a file from the mounted disk
 
 You need to allow GridPlayer snap to access removable storage devices via Snap Store or by running:
 
 ```shell
-$ sudo snap connect gridplayer:removable-media
+sudo snap connect gridplayer:removable-media
 ```
 
-#### Linux (Snap): mounted drives are not visible in file selection dialog
+### Linux (Snap): mounted drives are not visible in file selection dialog
 
 You will also see following error if you run GridPlayer from terminal:
 
@@ -180,15 +419,27 @@ To fix this, you need to allow GridPlayer snap to access system mount informatio
 running:
 
 ```shell
-$ sudo snap connect gridplayer:mount-observe
+sudo snap connect gridplayer:mount-observe
 ```
 
-#### Linux: black screen issue when using hardware decoder
+### Linux: black screen issue with VLC Hardware or MPV Direct
 
-Switch on "Opaque overlay (fix black screen)" checkbox in settings.
+The simplest fix is a mode that GridPlayer draws itself: MPV with the Copy or Shared video output, or Software (VLC
+or MPV). See [Video Decoder settings](#video-decoder-settings).
 
-Depending on the window manager, the overlay might be a bit glitchy with the hardware decoder. Enabling compositor might
-help.
+To keep VLC Hardware or MPV Direct:
+
+- If no compositor is running, GridPlayer switches the overlay to opaque automatically. If the overlay is still a black
+  screen, switch on "Opaque overlay (fix black screen)" checkbox in settings.
+- Depending on the window manager, the overlay might be a bit glitchy with these modes. Enabling compositor might
+  help.
+
+### macOS: some deinterlace modes and subtitle files are greyed out
+
+The MPV that comes with the macOS package is a smaller build. It has no Discard, Blend, Bob, Linear or Film NTSC
+(IVTC) deinterlacing, and reads only SRT, ASS/SSA, WebVTT and MKS subtitle files, not VobSub (`.idx`/`.sub`),
+MicroDVD, SAMI and others. These show greyed out. VLC has them all: pick it in **Settings -> Advanced -> Video
+Decoder**.
 
 ## Geting help
 
@@ -209,6 +460,12 @@ This software was build using
   - Licensed under *GPL 2.0, GPL 3.0, and LGPL 3.0*
 - **VLC** by [VideoLAN](https://www.videolan.org/)
   - Licensed under *GPL 2.0 or later*
+- **MPV** by [mpv contributors](https://mpv.io/)
+  - Licensed under *GPL 2.0 or later*
+- **FFmpeg** by [FFmpeg developers](https://ffmpeg.org/)
+  - Licensed under *GPL 2.0 or later*
+- **MPVKit** by [mpvkit](https://github.com/mpvkit/MPVKit), the libmpv built for macOS
+  - Licensed under *LGPL 3.0*
 
 ### Python packages
 
@@ -216,6 +473,8 @@ This software was build using
   - Licensed under *Riverbank Commercial License and GPL v3*
 - **python-vlc** by [Olivier Aubert](https://github.com/oaubert/python-vlc)
   - Licensed under *GPL 2.0 and LGPL 2.1*
+- **python-mpv** by [jaseg](https://github.com/jaseg/python-mpv)
+  - Licensed under *GPL 2.0 or later, or LGPL 2.1 or later*
 - **pydantic** by [Samuel Colvin](https://github.com/samuelcolvin/pydantic)
   - Licensed under *MIT License*
 - **streamlink** by [Christopher Rosell, Streamlink Team](https://github.com/streamlink/streamlink)
@@ -235,6 +494,18 @@ This software was build using
   - Licensed under *MediaLoot License*
 - **Flag Icons** by [Panayiotis Lipiridis](https://github.com/lipis/flag-icons)
   - Licensed under *MIT License*
+- **Lucide Icons** by [Lucide Contributors](https://lucide.dev/)
+  - Licensed under *ISC License*
+
+### Data
+
+- **SponsorBlock** by [Ajay Ramachandran and contributors](https://sponsor.ajay.app/)
+  - Licensed under *CC BY-NC-SA 4.0*
+
+### Ideas
+
+- **[gridplayermpv](https://github.com/Brick2892/gridplayermpv)**, a fork by [Brick2892](https://github.com/Brick2892):
+  MPV drawing into windows of its own (Direct), Picture quality and your own mpv options
 
 ## Translations
 

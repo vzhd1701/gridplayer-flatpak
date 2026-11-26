@@ -1,7 +1,6 @@
 import ctypes
 import logging
 import os
-import platform
 import sys
 from contextlib import contextmanager
 from pathlib import Path
@@ -28,6 +27,26 @@ def importing_embed_vlc():
 
     _fix_plugins_path()
 
+    # before any VLC instance, so before any VLC thread waits
+    if env.IS_WINDOWS:
+        _use_system_waits()
+
+
+def _use_system_waits():
+    from gridplayer.utils.libvlc_waits import use_system_waits
+
+    vlc_module = sys.modules["gridplayer.vlc_player.vlc"]
+
+    try:
+        vlc_version = vlc_module.libvlc_get_version().decode().split(" ")[0]
+    except (NameError, AttributeError, OSError):
+        logging.getLogger(__name__).warning(
+            "VLC waits left as they are: no VLC version"
+        )
+        return
+
+    use_system_waits(vlc_version)
+
 
 def _fix_plugins_path():
     vlc_module = sys.modules["gridplayer.vlc_player.vlc"]
@@ -43,15 +62,13 @@ def _fix_plugins_path():
         )
         return
 
-    plugin_path_map = {
-        "Darwin": str(vlc_lib_root.parent / "plugins"),
-        "Windows": str(vlc_lib_root / "plugins"),
-        "Linux": str(vlc_lib_root / "vlc" / "plugins"),
-    }
-
-    try:
-        vlc_module.plugin_path = plugin_path_map[platform.system()]
-    except KeyError:
+    if env.IS_MACOS:
+        vlc_module.plugin_path = str(vlc_lib_root.parent / "plugins")
+    elif env.IS_WINDOWS:
+        vlc_module.plugin_path = str(vlc_lib_root / "plugins")
+    elif env.IS_LINUX:
+        vlc_module.plugin_path = str(vlc_lib_root / "vlc" / "plugins")
+    else:
         raise RuntimeError("Unsupported platform")
 
 

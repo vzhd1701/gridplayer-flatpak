@@ -1,17 +1,18 @@
 from multiprocessing import Array, Lock, Value
 
-from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QBrush, QImage, QPainter, QPixmap
-from PyQt5.QtWidgets import QFrame, QGraphicsPixmapItem, QGraphicsScene, QGraphicsView
+from PyQt6.QtCore import QTimer, pyqtSignal
 
 from gridplayer.multiprocess.safe_shared_memory import SafeSharedMemory
-from gridplayer.params.static import PLAYER_ID_LENGTH, VideoCrop
-from gridplayer.utils.qt import QT_ASPECT_MAP, qt_connect
+from gridplayer.params.static import PLAYER_ID_LENGTH
+from gridplayer.utils.qt import qt_connect
 from gridplayer.vlc_player.image_decoder import ImageDecoder
 from gridplayer.vlc_player.instance import InstanceProcessVLC
+from gridplayer.vlc_player.player_base import software_decoding_options
 from gridplayer.vlc_player.player_base_threaded import VlcPlayerThreaded
+from gridplayer.vlc_player.rgb_buffer import FrameReader, holding
 from gridplayer.vlc_player.video_driver_base_threaded import VLCVideoDriverThreaded
 from gridplayer.widgets.video_frame_vlc_base import VideoFrameVLCProcess
+from gridplayer.widgets.video_surface_sw import PaintedVideoFrame
 
 
 class InstanceProcessVLCSW(InstanceProcessVLC):
@@ -72,9 +73,6 @@ class InstanceProcessVLCSW(InstanceProcessVLC):
 
 
 class PlayerProcessSingleVLCSW(VlcPlayerThreaded):
-    is_preparse_required = True
-    is_video_size_required = True
-
     def __init__(self, player_id, release_callback, init_data, **kwargs):
         super().__init__(**kwargs)
 
@@ -84,20 +82,25 @@ class PlayerProcessSingleVLCSW(VlcPlayerThreaded):
         self.shared_memory = init_data["shared_memory"]
         self.decoder = None
 
-        self._is_decoder_initialized = False
-
-        # Disable hardware decoding
-        self._media_options.append("avcodec-hw=none")
+        self._media_options.extend(software_decoding_options())
 
         self.start()
 
     def init_player(self):
         super().init_player()
 
-        self.decoder = ImageDecoder(self.shared_memory, self.ready_signal)
+        self.decoder = ImageDecoder(
+            self.shared_memory,
+            frame_ready_cb=self.ready_signal,
+            size_ready_cb=self.size_ready,
+        )
+        self.decoder.attach_media_player(self._media_player)
 
     def ready_signal(self):
         self.cmd_send("process_image")
+
+    def size_ready(self, width, height, buffer_size):
+        self.cmd_send("init_frame", width, height, buffer_size)
 
     def cleanup(self):
         super().cleanup()
@@ -109,20 +112,10 @@ class PlayerProcessSingleVLCSW(VlcPlayerThreaded):
     def cleanup_final(self):
         self.cmd_loop_terminate()
 
-    def load_video_st2_set_media(self):
-        if not self._is_decoder_initialized and self.media:
-            self._init_video_decoder()
-
-        super().load_video_st2_set_media()
-
     def load_video_st4_loaded(self):
-        if not self._is_decoder_initialized:
-            # Since we need metadata to allocate video buffer, restart is required
-            self._restart_playback()
-            return
-
         self._tracks_manager.set_video_track_id(self.media_input.video.video_track_id)
-        self._tracks_manager.set_audio_track_id(self.media_input.video.audio_track_id)
+        self._tracks_manager.set_audio_track_id(self._wanted_audio_track_id())
+        self._apply_wanted_subtitle_track()
 
         super().load_video_st4_loaded()
 
@@ -131,30 +124,35 @@ class PlayerProcessSingleVLCSW(VlcPlayerThreaded):
 
         super().play()
 
+    def stop(self):
+        if self.decoder is not None:
+            self.decoder.is_paused = True
+
+        super().stop()
+
     def set_pause(self, is_paused):
         self.decoder.is_paused = is_paused
 
         super().set_pause(is_paused)
 
-    def adjust_view(self, size, aspect, scale, crop):
+    def _sync_decoder_pause(self, is_paused):
+        """Keep the decoder's paused flag on the real playback state.
+
+        play()/stop()/set_pause() only cover explicit commands. Initial load
+        and the live-stream unpause failsafe move the player without going
+        through them, which used to leave the decoder paused for the whole
+        session — every frame then had to survive the paused dedup check.
+        """
+        if self.decoder is not None:
+            self.decoder.is_paused = is_paused
+
+    def _apply_view(self, size, view):
         """Done by the widget"""
 
-    def _init_video_decoder(self):
-        self._is_decoder_initialized = True
+    def notify_playback_status_changed(self, is_paused):
+        self._sync_decoder_pause(is_paused)
 
-        width, height = self.video_dimensions
-
-        self.decoder.set_frame(width, height)
-        self.decoder.attach_media_player(self._media_player)
-
-        self.cmd_send("init_frame", width, height)
-
-    def _restart_playback(self):
-        self._log.debug("Restarting playback...")
-
-        self.stop()
-
-        self.cmd_send("load_video", self.media_input)
+        super().notify_playback_status_changed(is_paused)
 
 
 class VideoDriverVLCSW(VLCVideoDriverThreaded):
@@ -169,8 +167,8 @@ class VideoDriverVLCSW(VLCVideoDriverThreaded):
 
         self._image_dest = image_dest
         self._shared_memory = None
-
-        self._pix = None
+        self._frame_reader = FrameReader()
+        self._show_scheduled = False
 
         qt_connect(
             (self.set_dummy_frame_sig, self.set_dummy_frame),
@@ -178,11 +176,20 @@ class VideoDriverVLCSW(VLCVideoDriverThreaded):
         )
 
         self.player = process_manager.init_player(
-            {}, self.cmd_child_pipe(), vlc_options
+            {}, self.cmd_child_pipe(), vlc_options, on_crash=self.process_crashed
         )
 
-    def init_frame(self, width, height):
+    def init_frame(self, width, height, buffer_size):
         self._shared_memory = self.player.get_player_shared_data()
+
+        # a bigger frame means a new segment, which the player process has
+        # already allocated by the time it tells us about it
+        try:
+            with holding(self._shared_memory.lock) as is_locked:
+                if is_locked:
+                    self._shared_memory.attach(buffer_size)
+        except RuntimeError as err:
+            self._log.warning(f"Frame buffer is not there: {err}")
 
         self._width = width
         self._height = height
@@ -190,123 +197,67 @@ class VideoDriverVLCSW(VLCVideoDriverThreaded):
         self.set_dummy_frame_sig.emit()
 
     def set_dummy_frame(self):
-        pix = QPixmap(self._width, self._height)
-        pix.fill(Qt.black)
-        self._image_dest.setPixmap(pix)
+        self._image_dest.present_black(self._width, self._height)
 
     def process_image(self):
-        if self._shared_memory is None:
+        # the frame is copied when it is about to be shown, so frames that
+        # come faster than the window shows them are never copied at all
+        if self._shared_memory is None or not self._width or not self._height:
             return
-
-        try:
-            with self._shared_memory:
-                px = QImage(
-                    self._shared_memory.memory.buf,
-                    self._width,
-                    self._height,
-                    QImage.Format_RGB32,
-                )
-        except AttributeError:
-            # Very rare race condition
-            self._log.warning("Shared memory is cleared already")
-            return
-
-        self._pix = QPixmap.fromImage(px)
 
         self.image_ready_sig.emit()
 
     def image_ready(self):
-        self._image_dest.setPixmap(self._pix)
+        self._schedule_show()
 
-    def cleanup(self):
+    def _schedule_show(self):
+        if self._show_scheduled:
+            return
+        self._show_scheduled = True
+        QTimer.singleShot(0, self._show_frame)
+
+    def _show_frame(self):
+        self._show_scheduled = False
+
+        # the pipe thread can move these on while we copy
+        shared_memory, width, height = self._shared_memory, self._width, self._height
+        if shared_memory is None or not width or not height:
+            return
+
+        try:
+            frame = self._frame_reader.read(shared_memory, width, height)
+        except (AttributeError, RuntimeError):
+            self._log.warning("Shared memory is cleared already")
+            return
+
+        if frame is not None:
+            self._image_dest.present_rgb32(frame, width, height)
+
+    def cleanup_start(self):
+        self._show_scheduled = False
+        self._frame_reader.clear()
         if self._shared_memory is not None:
-            with self._shared_memory:
+            # the mapping closed here is this side's own, so a lock the
+            # player died holding is no reason to keep it
+            with holding(self._shared_memory.lock) as is_locked:
+                if not is_locked:
+                    self._log.warning("Frame lock was not given back")
                 self._shared_memory.close()
                 self._shared_memory = None
 
-        super().cleanup()
+        super().cleanup_start()
+
+    def cleanup_wait(self):
+        super().cleanup_wait()
 
         self.player.cleanup()
 
 
-class VideoFrameVLCSW(VideoFrameVLCProcess):
-    is_opengl = False
-
+class VideoFrameVLCSW(PaintedVideoFrame, VideoFrameVLCProcess):
     def driver_setup(self, vlc_options) -> VideoDriverVLCSW:
         return VideoDriverVLCSW(
-            image_dest=self._videoitem,
+            image_dest=self.video_surface,
             process_manager=self.process_manager,
             vlc_options=vlc_options,
             parent=self,
-        )
-
-    def ui_video_surface(self):
-        self._videoitem = QGraphicsPixmapItem()
-        self._videoitem.setTransformationMode(Qt.SmoothTransformation)
-        self._videoitem.setShapeMode(QGraphicsPixmapItem.BoundingRectShape)
-
-        self._scene = QGraphicsScene(self)
-        self._scene.addItem(self._videoitem)
-
-        video_surface = QGraphicsView(self._scene, self)
-        video_surface.setBackgroundBrush(QBrush(Qt.black))
-        video_surface.setWindowFlags(Qt.WindowTransparentForInput)
-        video_surface.setAttribute(Qt.WA_TransparentForMouseEvents)
-        video_surface.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        video_surface.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        video_surface.setFrameStyle(QFrame.NoFrame)
-        video_surface.setLineWidth(0)
-        video_surface.setRenderHints(
-            QPainter.Antialiasing
-            | QPainter.SmoothPixmapTransform
-            | QPainter.TextAntialiasing
-            | QPainter.HighQualityAntialiasing
-        )
-
-        return video_surface
-
-    def cleanup(self):
-        if self._is_cleanup_requested:
-            return True
-
-        self._is_cleanup_requested = True
-
-        self.media_track = None
-
-        # need to delete these manually to avoid occasional segmentation fault
-        # for some reason it won't crash if fitInView is not called (on Windows)
-        # !must! come before video_driver.cleanup()
-        self._scene.removeItem(self._videoitem)
-
-        self.video_driver.cleanup()
-
-    def take_snapshot(self) -> None:
-        # no need to take snapshot, last frame stays in QGraphicsView on stop
-        self.video_driver.set_pause(True)
-
-    def adjust_view(self):
-        if super().adjust_view():
-            return
-
-        aspect = QT_ASPECT_MAP[self._aspect]
-
-        if self._crop != VideoCrop(0, 0, 0, 0):
-            cropped = (
-                self._videoitem.shape()
-                .boundingRect()
-                .adjusted(
-                    -self._crop.Left,
-                    self._crop.Top,
-                    self._crop.Right,
-                    -self._crop.Bottom,
-                )
-            )
-
-            self.video_surface.setSceneRect(cropped)
-            self.video_surface.fitInView(cropped, aspect)
-        else:
-            self.video_surface.fitInView(self._videoitem, aspect)
-        black_border_cut = 0.05
-        self.video_surface.scale(
-            self._scale + black_border_cut, self._scale + black_border_cut
         )

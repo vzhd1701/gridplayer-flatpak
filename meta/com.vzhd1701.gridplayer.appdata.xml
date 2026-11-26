@@ -2,10 +2,12 @@
 <component type="desktop-application">
   <id>com.vzhd1701.gridplayer</id>
   <launchable type="desktop-id">com.vzhd1701.gridplayer.desktop</launchable>
-  <content_rating type="oars-1.0" />
+  <content_rating type="oars-1.1" />
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0+</project_license>
-  <developer_name>vzhd1701</developer_name>
+  <developer id="com.vzhd1701">
+    <name>vzhd1701</name>
+  </developer>
   <name>GridPlayer</name>
   <update_contact>vzhd1701@gmail.com</update_contact>
   <summary>Play videos side-by-side</summary>
@@ -17,15 +19,17 @@
       save your playlist retaining information about the position, sound volume,
       loops, aspect ratio, etc.
     </p>
-    <p>Built using Python, Qt and VLC.</p>
     <p>Features:</p>
     <ul>
       <li>Cross-platform (Linux, Mac, and Windows)</li>
       <li>Support for any video and audio format (VLC)</li>
       <li>Support for (almost) any streaming URLs (streamlink + yt-dlp)</li>
+      <li>Play a whole list in one cell: m3u, pls and xspf playlists, folders, YouTube playlists, IPTV channels</li>
+      <li>Cookie support for streams that need a login</li>
+      <li>Skip sponsors and other marked parts of YouTube videos with SponsorBlock</li>
       <li>Hardware and software video decoding</li>
       <li>Control video aspect, playback speed, zoom</li>
-      <li>Set loop fragments with frame percision</li>
+      <li>Set loop fragments with frame precision</li>
       <li>Configurable grid layout</li>
       <li>Easy swap videos with drag-n-drop</li>
       <li>Playlist retains settings for each video</li>
@@ -33,26 +37,200 @@
   </description>
   <screenshots>
     <screenshot type="default">
-      <image>https://cdn.jsdelivr.net/gh/vzhd1701/gridplayer@v0.5.5/resources/public/screenshot-001.png</image>
+      <image>https://cdn.jsdelivr.net/gh/vzhd1701/gridplayer@v0.6.0/resources/public/screenshot-001.png</image>
       <caption>Main window with 4 videos playing</caption>
     </screenshot>
     <screenshot>
-      <image>https://cdn.jsdelivr.net/gh/vzhd1701/gridplayer@v0.5.5/resources/public/screenshot-002.png</image>
+      <image>https://cdn.jsdelivr.net/gh/vzhd1701/gridplayer@v0.6.0/resources/public/screenshot-002.png</image>
       <caption>Context menu</caption>
     </screenshot>
     <screenshot>
-      <image>https://cdn.jsdelivr.net/gh/vzhd1701/gridplayer@v0.5.5/resources/public/screenshot-003.png</image>
+      <image>https://cdn.jsdelivr.net/gh/vzhd1701/gridplayer@v0.6.0/resources/public/screenshot-003.png</image>
       <caption>Settings window</caption>
     </screenshot>
     <screenshot>
-      <image>https://cdn.jsdelivr.net/gh/vzhd1701/gridplayer@v0.5.5/resources/public/screenshot-004.png</image>
-      <caption>Vertical videos</caption>
+      <image>https://cdn.jsdelivr.net/gh/vzhd1701/gridplayer@v0.6.0/resources/public/screenshot-004.png</image>
+      <caption>Videos of different shapes, each shown whole</caption>
     </screenshot>
   </screenshots>
   <url type="homepage">https://github.com/vzhd1701/gridplayer</url>
   <url type="bugtracker">https://github.com/vzhd1701/gridplayer/issues</url>
   <url type="vcs-browser">https://github.com/vzhd1701/gridplayer</url>
+  <url type="translate">https://crowdin.com/project/gridplayer</url>
   <releases>
-    <release date="2026-07-24" version="0.5.5"/>
+    <release date="2026-11-26" version="0.6.0">
+      <description>
+        <p>Added</p>
+        <ul>
+          <li>Fill in untranslated text with AI translations, the language list shows how much of each language is checked by people</li>
+          <li>Add MPV video driver, Hardware and Software, playing every video in one process, with libmpv in every package</li>
+          <li>Add MPV options: fast or exact seeking, picture quality, skipping frames to play more videos, and your own mpv.conf, the second and last after Brick2892&#x27;s fork</li>
+          <li>Add MPV video outputs: Copy, Shared (one surface for the whole window) and Direct (mpv&#x27;s own window, MPV&#x27;s default output on Windows)</li>
+          <li>Add Window system setting on Linux: X11, Wayland or Auto</li>
+          <li>Add Mosaic grid mode, where tiles arrange themselves around the locked ones: size a tile to lock it, or lock every tile you move, with Pull to Edge, Animate Tiles and switching grid modes from the Edit Grid bar</li>
+          <li>Add Free Tiles grid mode: place and size each video&#x27;s tile by hand, with snapping, overlap, Push Aside, Lock Tile, Arrange Tiles and a tile editor</li>
+          <li>Add Crop limit for the video shown big in Single Mode, letting it fill more of the window</li>
+          <li>Add Fixed Grid mode with big cells, built-in and own templates, Edit Grid and undo</li>
+          <li>Add Reopen Closed Video and a Recently Closed menu</li>
+          <li>Add a strip of the other videos in Single Mode, keeping them in sight and playing beside the big one</li>
+          <li>Add dragging the lines between cells to resize rows and columns (#329)</li>
+          <li>Add auto grid by the videos&#x27; shapes: Match Shapes picks the column count, Fit Shapes gives each video a tile of its own shape</li>
+          <li>Add aspect ratio and crop presets like in VLC, for one or all videos, also taken from m3u channel lists</li>
+          <li>Add search in Settings</li>
+          <li>Add option to save all settings in the playlist, so it plays the same on another computer</li>
+          <li>Add tray icon with options to minimize or close to tray</li>
+          <li>Add support for global media keys and system media controls</li>
+          <li>Add option to allow http links in https stream playlists, needed by some IPTV streams</li>
+          <li>Add lists: play m3u/pls/xspf playlists, folders, YouTube playlists and IPTV channels in a single cell, with option to skip failed videos</li>
+          <li>Add Play random file action and option to include subfolders when playing next/previous/random file</li>
+          <li>Add option to reopen last playlist on startup</li>
+          <li>Add option to set step size for seek and zoom</li>
+          <li>Add &quot;Copy path/URL&quot;</li>
+          <li>Add sync of zoom and position, play/pause and speed between videos</li>
+          <li>Add zoom to cursor and zoom to selection</li>
+          <li>Add bookmarks</li>
+          <li>Add SponsorBlock support with segment markers and auto skip</li>
+          <li>Add chapters support, including YouTube chapters via yt-dlp</li>
+          <li>Add Ctrl+wheel as default video zoom keys</li>
+          <li>Add option to align video in its cell and move it around with mouse or dialog</li>
+          <li>Add option to take screenshots</li>
+          <li>Add option to set deinterlace mode per video</li>
+          <li>Add --platform command line argument to force xcb or wayland on linux</li>
+          <li>Add browser impersonation for yt-dlp, for sites that block non-browser requests (not available in 32-bit Windows build)</li>
+          <li>Add option to select audio output device per video</li>
+          <li>Add subtitles support with track selection, external subtitle files, encoding and style settings</li>
+          <li>Add option to set audio delay</li>
+          <li>Add option to attach external audio tracks</li>
+          <li>Add option to set JS runtime path for yt-dlp, improve its auto detection</li>
+          <li>Add network and yt-dlp checks in settings</li>
+          <li>Add network settings: HTTP/SOCKS proxy, user agent, request timeout, force IPv4 and TLS verification</li>
+          <li>Add support for cookies exported from a browser, used by both yt-dlp and streamlink</li>
+          <li>Add option to pick a preferred audio track language, with support for multi-language streams</li>
+          <li>Add auto mode for stream quality, picking the quality that fits the pane size</li>
+          <li>Add option to retry a stream when it fails to load</li>
+          <li>Add single process software video decode mode</li>
+          <li>Add option to save video paths relative to the playlist file</li>
+          <li>Add option to set custom portable user data dir via GP_USER_DATA_DIR env variable or --user-data-dir command line argument</li>
+          <li>Add stopped video state</li>
+          <li>Add &quot;set crop&quot; dialog</li>
+          <li>Allow setting Video defaults for rate, scale, volume, color and crop</li>
+          <li>Add explicit per-playlist settings with global defaults, marked in Settings when the open playlist has its own value</li>
+          <li>Add &quot;force native drag-n-drop for in-window drag&quot; settings flag on linux</li>
+          <li>Add option to replace video on drag-n-drop while holding modifier key (default: shift)</li>
+          <li>Add visual drag-n-drop indicators with option to drop before/after</li>
+          <li>Add option to start with maximized window</li>
+          <li>Add option to start in fullscreen mode</li>
+          <li>Add option to manually select app color scheme</li>
+          <li>Add option to disable overlay</li>
+          <li>Add shortcuts editor</li>
+          <li>Add &quot;save playlist as&quot; option</li>
+        </ul>
+        <p>Changed</p>
+        <ul>
+          <li>Move to Qt 6: sharper windows at 125% and 150% on Wayland, macOS 14 or later needed, Windows 64-bit only</li>
+          <li>Keep open videos as they are when a changed setting waits for a restart, rather than reloading them twice</li>
+          <li>Draw a line under the window&#x27;s header on GNOME with Wayland</li>
+          <li>Make MPV the default video driver, VLC stays where libmpv is missing</li>
+          <li>Build the AppImage on a newer base, it now needs glibc 2.34 or newer (Ubuntu 22.04, Debian 12, RHEL 9)</li>
+          <li>Remove minimum cell size, reduce minimum window size, show only the overlay controls that fit in small cells</li>
+          <li>Rename grid Fit Cells to Fill Gaps, and Size to Per Row / Per Column</li>
+          <li>Rename Aspect to View Mode: Fill, Fit and Stretch</li>
+          <li>Merge Playlist Settings, Bookmarks and Lists dialogs into a single Playlist window</li>
+          <li>Redesign Settings dialog: icons, cards with sections, switches, sub-options shown only when they apply, reset per page</li>
+          <li>Redesign cell overlay, loading status and error messages, with Stop, Try again and error details while loading</li>
+          <li>Make the add dialog and message boxes easier to read</li>
+          <li>Redesign tooltips</li>
+          <li>Improve the look of checked items in menus</li>
+          <li>Add Best and Audio only to the stream quality menu, drop Worst</li>
+          <li>Save playlists as JSON, playlists written by this version will not open in GridPlayer 0.5.x and older</li>
+          <li>Rename Repeat to When finished: Loop this file, Play next/previous/random file, Pause at start, Stop, Close</li>
+          <li>Rename video default &quot;Paused&quot; to &quot;Initial state&quot; with Playing, Paused, and Stopped</li>
+          <li>Add ask, discard, auto save options replacing &quot;unsaved changes&quot; flag</li>
+          <li>Move pause-on-single-mode, pause-when-minimized, overlay border, and overlay hide timeout to per-playlist settings</li>
+          <li>Allow user to change empty playlist settings</li>
+          <li>Allow user to save/open empty playlist</li>
+          <li>Stylize main window for Windows 11</li>
+          <li>Show playlist name in the window title</li>
+        </ul>
+        <p>Fixed</p>
+        <ul>
+          <li>Make dragging the seek bar smoother with VLC, and keep seek-synced videos together while dragging (#164)</li>
+          <li>Say briefly why a file or link can&#x27;t be opened, instead of dropping it silently or crashing on an unreachable network share (#240)</li>
+          <li>Step frame by frame correctly through variable frame rate videos with MPV (#305)</li>
+          <li>Fix the first stream taking up to half a minute to start on some Macs</li>
+          <li>Fix videos stuttering while the mouse moves over them</li>
+          <li>Fix signed-in YouTube videos stopping after a minute, reload network videos that stall or start over, say when a stream&#x27;s sound fails</li>
+          <li>Fix macOS calling the downloaded app damaged</li>
+          <li>Fix black video for turned files with VLC Software on macOS</li>
+          <li>Open many links at once faster</li>
+          <li>Fix keys reaching a closed video, and a crash on right-click after Reload All</li>
+          <li>Stop loops and SponsorBlock skips running up to half a second late</li>
+          <li>Fix memory leaks and possible crash when closing videos, use less memory on Linux</li>
+          <li>Fix the app freezing with VLC in a single process, and its high CPU use on Windows</li>
+          <li>Keep mouse drags going on Windows when a window under the pointer changes</li>
+          <li>Show videos with non-square pixels (e.g. DVB channels) in their real shape</li>
+          <li>Avoid crash on mute with VLC PipeWire audio output</li>
+          <li>Let previous/next file work while the video is still loading</li>
+          <li>Skip dropped files the player cannot play</li>
+          <li>Avoid crashes with custom styles</li>
+          <li>Make wheel actions smoother on touchpads</li>
+          <li>Don&#x27;t change settings with the mouse wheel while scrolling the settings page</li>
+          <li>Allow jumping to timecode with milliseconds</li>
+          <li>Fix visual glitches in hardware mode when resizing, entering or leaving single mode, pausing live streams and closing a playlist</li>
+          <li>Fix video process crashes, especially on reload, and stop cells getting stuck when a process dies</li>
+          <li>Show video and its overlay only once the first picture is ready, avoiding glitches while loading</li>
+          <li>Keep hardware video overlay inside the player window on Windows</li>
+          <li>Fix blank title and hover label on the opaque overlay</li>
+          <li>Fix fit and crop of rotated and zoomed videos</li>
+          <li>Fix network requests failing with urllib3 2.8+</li>
+          <li>Show an error instead of loading forever when a video never starts playing</li>
+          <li>Speed up app startup</li>
+          <li>Run on xcb (Xwayland) on linux for hardware video, fall back to software video decoding on pure wayland</li>
+          <li>Play AES-128 encrypted HLS streams</li>
+          <li>Fix some HLS videos playing only the last minute, failing to load or taken for live streams</li>
+          <li>Close videos faster while their URL is still resolving</li>
+          <li>Make next/previous frame stepping more accurate</li>
+          <li>Loop videos seamlessly, even very short clips</li>
+          <li>Keep counting playback time past 24 days instead of wrapping to a negative value</li>
+          <li>Improve streaming stability and seeking</li>
+          <li>Force dav1d for AV1 adaptive streams to avoid glitches when seeking</li>
+          <li>Show bitrates and codecs correctly in the stream quality menu</li>
+          <li>Avoid freeze after changing stream quality</li>
+          <li>Play DASH streams that serve audio and video from separate URLs</li>
+          <li>Ensure no orphan processes survive an app crash</li>
+          <li>Speed up video teardown on Windows in hardware mode</li>
+          <li>Improve window responsiveness in hardware mode</li>
+          <li>Improve software decoding mode: faster output, less jitter on static video</li>
+          <li>Keep the pause state in sync with actual playback</li>
+          <li>Optimize software mode output, speed up video loading</li>
+          <li>Hide glitchy video border on windows (nvidia) and add hw_crop_border_offset option</li>
+          <li>Avoid crashes and freezes on spam play/pause for live streams in HW mode</li>
+          <li>Allow setting both crop and aspect mode at the same time</li>
+          <li>Parse arguments before show to speed up playlist load</li>
+          <li>Don&#x27;t start instance listener if single instance is disabled</li>
+          <li>Wait for vlc process cleanup on linux to avoid crashes</li>
+          <li>Prevent switching to single mode without active video (double click on empty space)</li>
+          <li>Improve drag n drop on KDE</li>
+          <li>Reset playlist setting to defaults after closing playlist</li>
+          <li>Use setWindowFilePath to update playlist name in window title</li>
+          <li>Set proper parent to each submenu to avoid crashes on mac</li>
+          <li>Ensure that video is seekable if loaded in paused state</li>
+          <li>Improve vlc frame offset detection to avoid glitches with KWin on linux</li>
+          <li>Make loading animation and video status icon transparent</li>
+          <li>Set overlay opacity on child widgets to avoid clipping glitches on linux</li>
+          <li>Unset QT_XCB_GL_INTEGRATION on linux to avoid forked process crash</li>
+          <li>Adjust video on vout to ensure correct aspect on video load in Mac and Linux</li>
+          <li>Add compositor detection on linux to avoid black overlay</li>
+          <li>Add newly saved playlist into recent list</li>
+          <li>Improve system color theme sync on linux and windows</li>
+          <li>Unify app style and colors</li>
+          <li>Improve language selection section in settings</li>
+          <li>Avoid memory leaks on menus</li>
+          <li>Handle invalid track metadata and duplicate closes (#319)</li>
+          <li>Improve missing libvlc handling</li>
+          <li>Check if action is enabled on invoke to keep hotkeys always active</li>
+        </ul>
+      </description>
+    </release>
   </releases>
 </component>

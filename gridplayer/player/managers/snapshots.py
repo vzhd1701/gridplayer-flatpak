@@ -1,4 +1,4 @@
-from PyQt5.QtCore import pyqtSignal
+from PyQt6.QtCore import pyqtSignal
 
 from gridplayer.models.grid_state import GridState
 from gridplayer.models.playlist import Snapshot
@@ -38,9 +38,12 @@ class SnapshotsManager(ManagerBase):
             )
             return
 
+        blocks = self._ctx.video_blocks.blocks_for_ids(
+            self._ctx.commands.layout_order()
+        )
         self._snapshots[_id] = Snapshot(
             grid_state=self._ctx.grid_state.copy(),
-            videos=[v.video_params.copy() for v in self._ctx.video_blocks],
+            videos=[v.video_params.copy() for v in blocks],
         )
 
     def cmd_delete_snapshot(self, _id):
@@ -60,6 +63,10 @@ class SnapshotsManager(ManagerBase):
 
         snapshot = self._snapshots[_id]
 
+        # each video's own view, not the one they were synced to, also for
+        # those that are loaded again for it
+        self._ctx.commands.forget_synced_view()
+
         if len(snapshot.videos) != len(self._ctx.video_blocks):
             raise RuntimeError(
                 "Snapshot has different number of videos than current playlist"
@@ -70,9 +77,6 @@ class SnapshotsManager(ManagerBase):
             if cur_video is None:
                 raise RuntimeError(f"Snapshot video with id {vs.id} not found")
             cur_video.apply_snapshot(vs)
-
-        new_order = [v.id for v in snapshot.videos]
-        self._ctx.video_blocks.reorder_by_video_ids(new_order)
 
         self.grid_state_loaded.emit(snapshot.grid_state)
 

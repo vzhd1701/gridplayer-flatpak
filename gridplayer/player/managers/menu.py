@@ -1,23 +1,49 @@
-from PyQt5.QtCore import QEvent
-from PyQt5.QtGui import QIcon
-from PyQt5.QtWidgets import QMenu
+from PyQt6.QtCore import QEvent
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWidgets import QMenu
 
 from gridplayer.params.menu import SECTIONS, SUBMENUS
 from gridplayer.player.managers.actions import QDynamicAction
 from gridplayer.player.managers.base import ManagerBase
-from gridplayer.widgets.custom_menu import BigMenuIcons, CustomMenu
+from gridplayer.widgets.custom_menu import CustomMenu, checked_icon
 
 
 class MenuManager(ManagerBase):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+        # where the open menu was asked for, which is what an action picked
+        # from it is about: the pointer has gone on to the item by then
+        self._ctx.context_menu_pos = None
+
     @property
     def event_map(self):
         return {
-            QEvent.ContextMenu: self.contextMenuEvent,
+            QEvent.Type.ContextMenu: self.contextMenuEvent,
         }
 
     def contextMenuEvent(self, event):
         event.accept()
-        self.make_menu().exec_(event.globalPos())
+
+        cell = self._ctx.commands.get_cell_at(event.globalPos())
+        if getattr(cell, "is_empty_cell", False):
+            self._ctx.commands.set_add_anchor(cell)
+        else:
+            self._ctx.commands.set_add_anchor(None)
+
+        menu = self.make_menu()
+
+        self._ctx.context_menu_pos = event.globalPos()
+        try:
+            menu.exec(event.globalPos())
+        finally:
+            self._ctx.context_menu_pos = None
+
+        self._ctx.commands.set_add_anchor(None)
+
+        # Parent is the player window; without this, each open leaks a QMenu
+        # and keeps shared QActions associated with dead menus.
+        menu.deleteLater()
 
         return True
 
@@ -39,13 +65,21 @@ class MenuManager(ManagerBase):
         if self._ctx.video_blocks:
             sections_added.append(SECTIONS["video_all"])
 
+        sections_added.append(SECTIONS["playlist"])
         sections_added.append(SECTIONS["program"])
 
         return _join_menu_sections(sections_added)
 
     def _add_menu_items(self, menu, menu_items):
+        self._add_items(menu, menu_items)
+        _strip_trailing_separator(menu)
+
+    def _add_items(self, menu, menu_items):
         for m_idx, m_item in enumerate(menu_items):
-            if isinstance(m_item, tuple):
+            if isinstance(m_item, tuple) and self._is_inline(m_item):
+                # its items in this menu, with no dividers of their own
+                self._add_items(menu, [i for i in m_item[1:] if i != "---"])
+            elif isinstance(m_item, tuple):
                 self._add_submenu(m_item, menu)
 
                 if not menu.actions()[-1].menu().actions():
@@ -55,18 +89,41 @@ class MenuManager(ManagerBase):
                 _add_separator(menu, is_last_element)
             else:
                 action = self._ctx.actions[m_item]
-                _add_action(action, menu)
+
+                if action.is_menu_inline:
+                    _add_inline_actions(action, menu)
+                else:
+                    _add_action(action, menu)
+
+    def _is_inline(self, submenu) -> bool:
+        """Whether a submenu's items go in the menu it is in, instead."""
+
+        inline_if = SUBMENUS[submenu[0]].get("inline_if")
+        return inline_if is not None and self._ctx.commands.resolve(inline_if)()
 
     def _add_submenu(self, submenu, menu):
         sub = SUBMENUS[submenu[0]]
         sub_items = submenu[1:]
 
-        if sub.get("icon"):
-            sub_menu = menu.addMenu(QIcon.fromTheme(sub["icon"]), sub["title"])
-        else:
-            sub_menu = menu.addMenu(sub["title"])
+        sub_menu = CustomMenu(parent=menu)
+        sub_menu.setTitle(sub["title"])
+        icon = QIcon.fromTheme(sub["icon"]) if sub.get("icon") else QIcon()
+        menu.addMenu(sub_menu)
 
-        sub_menu.setStyle(BigMenuIcons("Fusion"))
+        if sub.get("enable_if"):
+            is_enabled = self._ctx.commands.resolve(sub["enable_if"])()
+            sub_menu.menuAction().setEnabled(is_enabled)
+
+        if sub.get("check_if"):
+            # one of several to pick from that holds more choices of its
+            # own: marked as the items beside it are
+            sub_action = sub_menu.menuAction()
+            sub_action.setCheckable(True)
+            sub_action.setChecked(self._ctx.commands.resolve(sub["check_if"])())
+            icon = checked_icon(icon, is_choice=sub.get("is_choice", False))
+
+        if not icon.isNull():
+            sub_menu.setIcon(icon)
 
         self._add_menu_items(sub_menu, sub_items)
 
@@ -90,10 +147,42 @@ def _add_separator(menu, is_last_element):
     menu.addSeparator()
 
 
+def _strip_trailing_separator(menu: QMenu):
+    """A divider is only earning its place while something follows it.
+
+    Whether anything does is not known until the items after it have had
+    their say, and any of them may have decided not to show up.
+    """
+
+    actions = menu.actions()
+
+    if actions and actions[-1].isSeparator():
+        menu.removeAction(actions[-1])
+
+
 def _add_action(action: QDynamicAction, menu: QMenu):
     if action.is_skipped:
         return
 
-    action.adapt()
+    menu.addAction(action.to_menu_action(menu))
 
-    menu.addAction(action)
+
+def _add_inline_actions(action: QDynamicAction, menu: QMenu):
+    """Put a generated list into this menu, in place of a submenu of its own.
+
+    For a list that belongs next to fixed actions, which a generated
+    submenu cannot hold: those need shortcuts, and a place in the keymap.
+    """
+
+    if action.show_if and not action.show_if():
+        return
+
+    for generated in action.menu_generator(menu):
+        if generated == "---":
+            _add_separator(menu, is_last_element=False)
+            continue
+
+        if generated.is_skipped:
+            continue
+
+        menu.addAction(generated.to_menu_action(menu))

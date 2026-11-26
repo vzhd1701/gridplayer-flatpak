@@ -1,456 +1,799 @@
 import contextlib
-import logging
-import subprocess
+import html
+import threading
 
-from PyQt5.QtCore import QUrl
-from PyQt5.QtGui import QDesktopServices, QIcon, QPalette
-from PyQt5.QtWidgets import QCheckBox, QComboBox, QDialog, QLineEdit, QSpinBox
+from PyQt6.QtCore import QLocale, QUrl, pyqtSignal
+from PyQt6.QtGui import QDesktopServices, QIcon
+from PyQt6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
+from gridplayer.dialogs.checkup import CheckupDialog
 from gridplayer.dialogs.messagebox import QCustomMessageBox
-from gridplayer.dialogs.settings_dialog_ui import Ui_SettingsDialog
+from gridplayer.dialogs.paged_dialog import Icon, NoticeBubble, PagedDialog
+from gridplayer.models.settings_draft import SettingsMode, SetValue
+from gridplayer.mpv_player import conf
+from gridplayer.mpv_player.libmpv import load_mpv
 from gridplayer.params import env
-from gridplayer.params.languages import LANGUAGES
-from gridplayer.params.static import (
-    AudioChannelMode,
-    GridMode,
-    SeekSyncMode,
-    URLResolver,
-    VideoAspect,
-    VideoDriver,
-    VideoRepeat,
-    VideoTransform,
-)
-from gridplayer.settings import Settings
-from gridplayer.utils import log_config
+from gridplayer.params.settings_fields.advanced import driver_notice
+from gridplayer.params.settings_pages import PAGES
+from gridplayer.params.static import CacheMode, VideoDriver
+from gridplayer.params.theme import set_secondary
+from gridplayer.playlist_settings import PlaylistSettings
+from gridplayer.settings import Settings, default_value
+from gridplayer.utils import cache
 from gridplayer.utils.app_dir import get_app_data_dir
-from gridplayer.utils.qt import qt_connect, translate
-from gridplayer.widgets.language_list import LanguageList
-from gridplayer.widgets.resolver_patterns_list import ResolverPatternsList
+from gridplayer.utils.cookies import cookie_store, same_cookies
+from gridplayer.utils.media_libs import MediaLib, lib_of_driver
+from gridplayer.utils.network import opts_for
+from gridplayer.utils.qt import translate
+from gridplayer.utils.screenshots import unknown_specifiers
+from gridplayer.utils.show_in_folder import FolderRevealer, open_folder
+from gridplayer.utils.video_driver import is_mpv_window_output, session_video_driver
+from gridplayer.version import __app_url__
+from gridplayer.widgets.cookie_store_list import CookieStoreList
+from gridplayer.widgets.settings_controls import icon_button
+from gridplayer.widgets.settings_form import SettingsForm
 
-VIDEO_DRIVERS_MULTIPROCESS = (
-    VideoDriver.VLC_SW,
-    VideoDriver.VLC_HW,
+COOKIES_FAQ_URL = (
+    "https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp"
 )
+COOKIES_README_URL = f"{__app_url__}#streaming-cookies"
 
-MAX_VLC_PROCESSES = 64
+# beside the label of a setting the open playlist has its own value for
+MARK_ICON_PX = 16
 
-
-def _fill_combo_box(combo_box, values_dict):
-    for i_id, i_name in values_dict.items():
-        combo_box.addItem(i_name, i_id)
-
-
-def _set_combo_box(combo_box, data_value):
-    idx = combo_box.findData(data_value)
-    combo_box.setCurrentIndex(idx)
+# each library's log level, there to set only while its driver is chosen
+_LOG_LEVEL_OF_LIB = {
+    "logging/log_level_vlc": MediaLib.VLC,
+    "logging/log_level_mpv": MediaLib.MPV,
+}
 
 
-def _set_groupbox_header_bold(groupbox):
-    font = groupbox.font()
-    font.setBold(True)
-    groupbox.setFont(font)
+def _on_the_right(*widgets):
+    """Widgets on a line, on the right of it."""
 
-    # Restore the font of each children to regular.
-    font.setBold(False)
-    for child in groupbox.children():
-        with contextlib.suppress(AttributeError):
-            child.setFont(font)
+    row = QWidget()
+
+    layout = QHBoxLayout(row)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.addStretch(1)
+    for widget in widgets:
+        layout.addWidget(widget)
+
+    return row
 
 
-class SettingsDialog(QDialog, Ui_SettingsDialog):
+class SettingsDialog(PagedDialog):
+    """The pages of gridplayer.params.settings_pages, each one a SettingsForm.
+
+    What is here is what a page can't say for itself: the buttons and lists
+    that aren't settings (the Slots), and the few settings that lean on each
+    other in a way a rule can't put.
+    """
+
+    # what the cache comes to, worked out on a thread of its own
+    cache_measured = pyqtSignal(object)
+
     def __init__(self, parent):
         super().__init__(parent)
 
-        self._log = logging.getLogger(self.__class__.__name__)
-
-        self.setupUi(self)
-
-        self.settings_map = {
-            "player/video_driver": self.playerVideoDriver,
-            "player/video_driver_players": self.playerVideoDriverPlayers,
-            "player/video_init_timeout": self.timeoutVideoInit,
-            "player/pause_background_videos": self.playerPauseBackgroundVideos,
-            "player/pause_minimized": self.playerPauseWhenMinimized,
-            "player/inhibit_screensaver": self.playerInhibitScreensaver,
-            "player/one_instance": self.playerOneInstance,
-            "player/stay_on_top": self.playerStayOnTop,
-            "player/show_overlay_border": self.playerShowOverlayBorder,
-            "player/language": self.listLanguages,
-            "player/recent_list_enabled": self.playerRecentList,
-            "player/recent_list_max_size": self.playerRecentListSize,
-            "playlist/grid_mode": self.gridMode,
-            "playlist/grid_fit": self.gridFit,
-            "playlist/grid_size": self.gridSize,
-            "playlist/shuffle_on_load": self.gridShuffleOnLoad,
-            "playlist/save_position": self.playlistSavePosition,
-            "playlist/save_state": self.playlistSaveState,
-            "playlist/save_window": self.playlistSaveWindow,
-            "playlist/seek_sync_mode": self.playlistSeekSyncMode,
-            "playlist/track_changes": self.playlistTrackChanges,
-            "playlist/disable_click_pause": self.playlistDisableClickPause,
-            "playlist/disable_wheel_seek": self.playlistDisableWheelSeek,
-            "video_defaults/aspect": self.videoAspect,
-            "video_defaults/transform": self.videoTransform,
-            "video_defaults/repeat": self.repeatMode,
-            "video_defaults/audio_mode": self.videoAudioMode,
-            "video_defaults/random_loop": self.videoRandomLoop,
-            "video_defaults/muted": self.videoMuted,
-            "video_defaults/paused": self.videoPaused,
-            "video_defaults/stream_quality": self.streamQuality,
-            "video_defaults/auto_reload_timer": self.streamAutoReloadTimer,
-            "misc/overlay_hide": self.timeoutOverlayFlag,
-            "misc/overlay_timeout": self.timeoutOverlay,
-            "misc/mouse_hide": self.timeoutMouseHideFlag,
-            "misc/mouse_hide_timeout": self.timeoutMouseHide,
-            "misc/vlc_options": self.miscVLCOptions,
-            "logging/log_level": self.logLevel,
-            "logging/log_level_vlc": self.logLevelVLC,
-            "logging/log_limit": self.logLimit,
-            "logging/log_limit_size": self.logLimitSize,
-            "logging/log_limit_backups": self.logLimitBackups,
-            "internal/opaque_hw_overlay": self.miscOpaqueHWOverlay,
-            "internal/fake_overlay_invisibility": self.miscFakeOverlayInvisibility,
-            "streaming/hls_via_streamlink": self.streamingHLSVIAStreamlink,
-            "streaming/resolver_priority": self.streamingResolverPriority,
-            "streaming/resolver_priority_patterns": self.streamingResolverPriorityPatterns,
-        }
-
-        self.ui_customize()
-        self.ui_fill()
-
+        self.ui_build()
         self.ui_connect()
-        self.ui_set_limits()
 
         self.load_settings()
 
-        self.ui_customize_dynamic()
-
-    def ui_customize(self):
-        for btn in self.buttonBox.buttons():
-            btn.setIcon(QIcon())
-
-        self.ui_customize_section_index()
-
-        _set_groupbox_header_bold(self.playerVideoDriverBox)
-
-        if env.IS_LINUX:
-            self.playerStayOnTop.hide()
-
-        if not env.IS_LINUX:
-            self.section_misc.hide()
-            self.miscOpaqueHWOverlay.hide()
-            self.miscFakeOverlayInvisibility.hide()
-
-    def ui_customize_section_index(self):
-        font = self.section_index.font()
-        font.setPixelSize(16)
-        self.section_index.setFont(font)
-
-        pal = self.section_index.palette()
-        col = pal.color(QPalette.Active, QPalette.Text)
-        pal.setColor(QPalette.Disabled, QPalette.Text, col)
-        self.section_index.setPalette(pal)
-
-    def ui_fill(self):
-        self.fill_playerVideoDriver()
-        self.fill_gridMode()
-        self.fill_videoAspect()
-        self.fill_videoTransform()
-        self.fill_repeatMode()
-        self.fill_logLevel()
-        self.fill_logLevelVLC()
-        self.fill_language()
-        self.fill_streamQuality()
-        self.fill_playlistSeekSyncMode()
-        self.fill_streamingResolverPriority()
-        self.fill_videoAudioMode()
-
-    def ui_set_limits(self):
-        self.playerVideoDriverPlayers.setRange(1, MAX_VLC_PROCESSES)
-        self.timeoutOverlay.setRange(1, 60)
-        self.timeoutMouseHide.setRange(1, 60)
-        self.logLimitSize.setRange(1, 1024 * 1024)
-        self.logLimitBackups.setRange(1, 1000)
-        self.timeoutVideoInit.setRange(1, 1000)
-        self.playerRecentListSize.setRange(1, 100)
-
-        self.gridSize.setRange(0, 1000)
-        self.gridSize.setSpecialValueText(translate("Grid Size", "Auto"))
-
-        self.streamAutoReloadTimer.setRange(0, 1000)
-        self.streamAutoReloadTimer.setSpecialValueText(
-            translate("Auto Reload Timer", "Disabled")
-        )
-
-    def ui_customize_dynamic(self):
-        self.driver_selected(self.playerVideoDriver.currentIndex())
-        self.timeoutMouseHide.setEnabled(self.timeoutMouseHideFlag.isChecked())
-        self.timeoutOverlay.setEnabled(self.timeoutOverlayFlag.isChecked())
-        self.logLimitSize.setEnabled(self.logLimit.isChecked())
-        self.logLimitBackups.setEnabled(self.logLimit.isChecked())
-        self.streamingWildcardHelp.setVisible(False)
-        self.playerRecentListSize.setEnabled(self.playerRecentList.isChecked())
-
+        self.measure_cache()
         self.switch_page(None)
+        self.fit_to_index()
 
-    def ui_connect(self):
-        qt_connect(
-            (self.playerVideoDriver.currentIndexChanged, self.driver_selected),
-            (self.timeoutMouseHideFlag.stateChanged, self.timeoutMouseHide.setEnabled),
-            (self.timeoutOverlayFlag.stateChanged, self.timeoutOverlay.setEnabled),
-            (self.logFileOpen.clicked, self.open_logfile),
-            (self.section_index.currentTextChanged, self.switch_page),
-            (self.section_index.itemSelectionChanged, self.keep_index_selection),
-            (self.logLimit.stateChanged, self.logLimitSize.setEnabled),
-            (self.logLimit.stateChanged, self.logLimitBackups.setEnabled),
-            (self.streamingWildcardHelpButton.clicked, self.toggle_wildcard_help),
-            (self.playerRecentList.stateChanged, self.playerRecentListSize.setEnabled),
+    # building
+
+    def ui_build(self):
+        self.setWindowTitle(translate("SettingsDialog", "Settings"))
+
+        body = self.build_index(search=True)
+
+        self.dataDirOpen = QPushButton(
+            QIcon.fromTheme("show-in-folder"),
+            translate("SettingsDialog", "Open data folder"),
+        )
+        self.dataDirOpen.setMinimumWidth(130)
+        self.dataDirOpen.setToolTip(
+            translate(
+                "SettingsDialog",
+                "Holds the log, settings and cookies. You can also put a JavaScript"
+                " runtime here.",
+            )
         )
 
-    def toggle_wildcard_help(self):
-        self.streamingWildcardHelp.setVisible(
-            not self.streamingWildcardHelp.isVisible()
-        )
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.dataDirOpen)
+        buttons.addWidget(self.buttonBox, 1)
 
-    def keep_index_selection(self):
-        if not self.section_index.selectedItems():
-            self.section_index.setCurrentItem(self.section_index.currentItem())
+        root = QVBoxLayout(self)
+        root.addLayout(body, 1)
+        root.addLayout(buttons)
 
-    def switch_page(self, page_name):
-        pages_map = {
-            translate("SettingsDialog", "Player"): self.page_general_player,
-            translate("SettingsDialog", "Language"): self.page_general_language,
-            translate("SettingsDialog", "Playlist"): self.page_defaults_playlist,
-            translate("SettingsDialog", "Video"): self.page_defaults_video,
-            translate("SettingsDialog", "Streaming"): self.page_misc_streaming,
-            translate("SettingsDialog", "Logging"): self.page_misc_logging,
-            translate("SettingsDialog", "Advanced"): self.page_misc_advanced,
-        }
+        # the pages last, built where they go: a widget moved under another
+        # parent is styled over again, all of it, and the pages are most of
+        # what the dialog has
+        self._build_index()
 
-        if page_name is None:
-            self.section_index.setCurrentRow(1)
-            return
+    def _build_index(self):
+        slots = self._slots()
 
-        page_widget = pages_map.get(page_name)
+        for group in PAGES:
+            self.add_heading(group.title)
 
-        if not page_widget:
-            return
+            for page in group.pages:
+                form = SettingsForm(
+                    page.items,
+                    reset_to=default_value,
+                    mode=SettingsMode.DEFAULTS,
+                    slots=slots,
+                )
+                self.add_form_page(page, form, self._mark_playlist_own(form))
 
-        self.section_page.setCurrentWidget(page_widget)
+    def _mark_playlist_own(self, form: SettingsForm) -> str | None:
+        """The settings the open playlist has its own value for, which a
+        change here won't reach: marked on their rows, and said at the top
+        of the page, as what it says."""
 
-    def open_logfile(self):
-        log_path = get_app_data_dir() / "gridplayer.log"
+        session = PlaylistSettings()
 
-        self._log.debug(f"Opening log file {log_path}")
+        own = [key for key in form.keys() if session.is_overridden(key)]
 
-        if not log_path.is_file():
-            return QCustomMessageBox.critical(
-                self,
-                translate("Dialog", "Error"),
-                translate("Error", "Log file does not exist!"),
+        if not own:
+            return None
+
+        # every row marked would say nothing
+        if len(own) == len(form.keys()):
+            return translate(
+                "SettingsDialog",
+                "The open playlist keeps all its settings. A change here won't"
+                " reach it.",
             )
 
-        if env.IS_SNAP:
-            # https://forum.snapcraft.io/t/xdg-open-or-gvfs-open-qdesktopservices-openurl-file-somelocation-file-txt-wont-open-the-file/16824
-            subprocess.call(["xdg-open", log_path])
+        for key in own:
+            form.add_mark(key, self._own_value_mark(form, key, session.get(key)))
+
+        return translate(
+            "SettingsDialog",
+            "The open playlist has its own value for the settings marked with the"
+            " playlist icon. A change here won't reach it.",
+        )
+
+    @staticmethod
+    def _own_value_mark(form: SettingsForm, key: str, value) -> QWidget:
+        mark = Icon("page-playlist", MARK_ICON_PX)
+
+        text = form.text_of(key, value)
+        if text is None:
+            mark.setToolTip(
+                #: tooltip of a setting the open playlist has a value of its own for
+                translate("SettingsDialog", "The open playlist has its own value.")
+            )
         else:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(log_path)))
+            mark.setToolTip(
+                #: tooltip of a setting the open playlist has a value of its own for;
+                #: VALUE is that value
+                translate(
+                    "SettingsDialog", "The open playlist has its own value: {VALUE}"
+                ).format(VALUE=text)
+            )
 
-    def fill_logLevelVLC(self):
-        log_levels = {
-            log_config.DISABLED: translate("ErrorLevel", "None"),
-            logging.ERROR: translate("ErrorLevel", "Error"),
-            logging.WARNING: translate("ErrorLevel", "Warning"),
-            logging.INFO: translate("ErrorLevel", "Info"),
-            logging.DEBUG: translate("ErrorLevel", "Debug"),
+        return mark
+
+    def _slots(self):
+        """What fills each Slot of the pages: _slot_<name>."""
+
+        return {
+            name.removeprefix("_slot_"): getattr(self, name)
+            for name in dir(type(self))
+            if name.startswith("_slot_")
         }
 
-        _fill_combo_box(self.logLevelVLC, log_levels)
+    def _slot_driver_notice(self):
+        self.driverNotice = NoticeBubble()
+        return self.driverNotice
 
-    def fill_logLevel(self):
-        log_levels = {
-            log_config.DISABLED: translate("ErrorLevel", "None"),
-            logging.CRITICAL: translate("ErrorLevel", "Critical"),
-            logging.ERROR: translate("ErrorLevel", "Error"),
-            logging.WARNING: translate("ErrorLevel", "Warning"),
-            logging.INFO: translate("ErrorLevel", "Info"),
-            logging.DEBUG: translate("ErrorLevel", "Debug"),
-        }
+    def _slot_cache_clear(self):
+        self.cacheSize = QLabel()
+        set_secondary(self.cacheSize)
 
-        _fill_combo_box(self.logLevel, log_levels)
+        self.cacheClear = QPushButton(
+            QIcon.fromTheme("trash"), translate("SettingsDialog", "Clear")
+        )
+        self.cacheClear.setToolTip(
+            translate(
+                "SettingsDialog", "Delete everything in the cache folder:\n{FOLDER}"
+            ).format(FOLDER=cache.cache_root())
+        )
+        self.cacheClear.clicked.connect(self.clear_cache)
 
-    def fill_videoAspect(self):
-        aspect_ratios = {
-            VideoAspect.FIT: self.tr("Fit"),
-            VideoAspect.STRETCH: self.tr("Stretch"),
-            VideoAspect.NONE: self.tr("None"),
-        }
+        # the folder it is in, as a folder field's button
+        self.cacheOpen = icon_button(
+            "show-in-folder", translate("SettingsDialog", "Open Folder")
+        )
+        self.cacheOpen.clicked.connect(self.open_cache_dir)
 
-        _fill_combo_box(self.videoAspect, aspect_ratios)
+        row = _on_the_right(self.cacheSize, self.cacheClear, self.cacheOpen)
+        # as far apart as fields in a row are
+        row.layout().setSpacing(8)
+        return row
 
-    def fill_videoTransform(self):
-        transform_options = {
-            VideoTransform.ROTATE_90: self.tr("Rotate 90"),
-            VideoTransform.ROTATE_180: self.tr("Rotate 180"),
-            VideoTransform.ROTATE_270: self.tr("Rotate 270"),
-            VideoTransform.HFLIP: self.tr("Flip Horizontally"),
-            VideoTransform.VFLIP: self.tr("Flip Vertically"),
-            VideoTransform.TRANSPOSE: self.tr("Transpose"),
-            VideoTransform.ANTITRANSPOSE: self.tr("Anti-transpose"),
-            VideoTransform.NONE: self.tr("No Transform"),
-        }
+    def _slot_screenshot_template_help(self):
+        self.screenshotsFilenameTemplateHelpButton = icon_button(
+            "question", translate("SettingsDialog", "Screenshot file name format")
+        )
+        self.screenshotsFilenameTemplateHelpButton.clicked.connect(
+            self.show_screenshot_template_help
+        )
+        return self.screenshotsFilenameTemplateHelpButton
 
-        _fill_combo_box(self.videoTransform, transform_options)
+    def _slot_mpv_output_help(self):
+        self.mpvOutputHelpButton = icon_button(
+            "question", translate("SettingsDialog", "Which video output to pick")
+        )
+        self.mpvOutputHelpButton.clicked.connect(self.show_mpv_output_help)
+        return self.mpvOutputHelpButton
 
-    def fill_repeatMode(self):
-        repeat_modes = {
-            VideoRepeat.SINGLE_FILE: self.tr("Single File"),
-            VideoRepeat.DIR: self.tr("Directory"),
-            VideoRepeat.DIR_SHUFFLE: self.tr("Directory (Shuffle)"),
-        }
+    def _slot_mpv_conf_open(self):
+        self.mpvConfOpenButton = QPushButton(translate("SettingsDialog", "Open"))
+        self.mpvConfOpenButton.setToolTip(
+            #: tooltip of the Open button; FILE is where mpv.conf is
+            translate(
+                "SettingsDialog", "Open mpv.conf, made if there isn't one:\n{FILE}"
+            ).format(FILE=conf.conf_path())
+        )
+        self.mpvConfOpenButton.setAutoDefault(False)
+        self.mpvConfOpenButton.clicked.connect(self.open_mpv_conf)
+        return self.mpvConfOpenButton
 
-        _fill_combo_box(self.repeatMode, repeat_modes)
+    def _slot_mpv_conf_check(self):
+        #: button: checks mpv.conf for lines MPV can't use
+        self.mpvConfCheckButton = QPushButton(translate("SettingsDialog", "Check"))
+        self.mpvConfCheckButton.setToolTip(
+            translate("SettingsDialog", "Show the lines that can't be used")
+        )
+        self.mpvConfCheckButton.setAutoDefault(False)
+        self.mpvConfCheckButton.clicked.connect(self.check_mpv_conf)
+        return self.mpvConfCheckButton
 
-    def fill_gridMode(self):
-        grid_modes = {
-            GridMode.AUTO_ROWS: self.tr("Rows First"),
-            GridMode.AUTO_COLS: self.tr("Columns First"),
-        }
+    def _slot_youtube_test(self):
+        self.streamingTestButton = QPushButton(
+            QIcon.fromTheme("checkup"),
+            translate("SettingsDialog", "Test a YouTube link"),
+        )
+        self.streamingTestButton.setToolTip(
+            translate(
+                "SettingsDialog",
+                "Open a YouTube link step by step and show which step fails",
+            )
+        )
+        self.streamingTestButton.clicked.connect(self.run_youtube_checkup)
+        return _on_the_right(self.streamingTestButton)
 
-        _fill_combo_box(self.gridMode, grid_modes)
+    def _slot_cookies_list(self):
+        self.cookiesList = CookieStoreList()
+        self.cookiesList.error.connect(self.cookie_import_failed)
 
-    def fill_playerVideoDriver(self):
-        if env.IS_MACOS:
-            video_drivers = {
-                VideoDriver.VLC_HW_SP: f"{self.tr('Hardware SP')} <VLC {env.VLC_VERSION}>",
-                VideoDriver.VLC_SW: f"{self.tr('Software')} <VLC {env.VLC_VERSION}>",
-                VideoDriver.DUMMY: self.tr("Dummy"),
-            }
+        self.cookiesHowToButton = self.cookiesList.help_button
+        self.cookiesHowToButton.clicked.connect(self.show_cookies_howto)
+
+        return self.cookiesList
+
+    def _slot_network_test(self):
+        self.networkTestButton = QPushButton(
+            QIcon.fromTheme("checkup"), translate("SettingsDialog", "Test network")
+        )
+        self.networkTestButton.setToolTip(
+            translate(
+                "SettingsDialog",
+                "Test these settings on a real link and show which step fails",
+            )
+        )
+        self.networkTestButton.clicked.connect(self.run_network_checkup)
+        return _on_the_right(self.networkTestButton)
+
+    def ui_connect(self):
+        self.connect_pages()
+
+        self.dataDirOpen.clicked.connect(self.open_data_dir)
+
+        self.cache_measured.connect(self.show_cache_size)
+
+        self.form_of("cache/mode").values_changed.connect(self.cache_mode_selected)
+        self.form_of("player/mpv_conf").values_changed.connect(self.mpv_conf_switched)
+        self.form_of("player/video_driver").values_changed.connect(
+            self.video_driver_selected
+        )
+
+    # settings that lean on each other
+
+    def video_driver_selected(self, *_):
+        driver = self.value("player/video_driver")
+
+        notice = driver_notice(Settings().get("player/video_driver"), driver)
+        if notice is None:
+            self.driverNotice.hide()
         else:
-            video_drivers = {
-                VideoDriver.VLC_HW: f"{self.tr('Hardware')} <VLC {env.VLC_VERSION}>",
-                VideoDriver.VLC_HW_SP: f"{self.tr('Hardware SP')} <VLC {env.VLC_VERSION}>",
-                VideoDriver.VLC_SW: f"{self.tr('Software')} <VLC {env.VLC_VERSION}>",
-                VideoDriver.DUMMY: self.tr("Dummy"),
-            }
+            self.driverNotice.say(notice.title, notice.lines, notice.is_problem)
 
-        _fill_combo_box(self.playerVideoDriver, video_drivers)
+        # on another page, where a rule of the field can't see the driver
+        for key, lib in _LOG_LEVEL_OF_LIB.items():
+            self.form_of(key).hold_off(key, lib_of_driver(driver) != lib)
 
-    def fill_language(self):
-        for language in LANGUAGES:
-            self.listLanguages.add_language_row(language)
+    def mpv_conf_switched(self, *_):
+        is_on = bool(self.value("player/mpv_conf"))
 
-    def fill_streamQuality(self):
-        quality_codes = {
-            "best": self.tr("Best"),
-            "worst": self.tr("Worst"),
-            "best_audio_only": self.tr("Best (Audio Only)"),
-            "worst_audio_only": self.tr("Worst (Audio Only)"),
-        }
+        self.mpvConfOpenButton.setVisible(is_on)
+        self.mpvConfCheckButton.setVisible(is_on)
 
-        standard_quality_codes = [
-            "2160p",
-            "2160p60",
-            "1440p",
-            "1440p60",
-            "1080p",
-            "1080p60",
-            "720p60",
-            "720p",
-            "480p",
-            "360p",
-            "240p",
-            "144p",
-        ]
+    def cache_mode_selected(self, *_):
+        # nothing on disk to see, kept in memory
+        self.cacheOpen.setEnabled(self.value("cache/mode") == CacheMode.DISK)
 
-        quality_codes.update({code: code for code in standard_quality_codes})
-
-        _fill_combo_box(self.streamQuality, quality_codes)
-
-    def fill_playlistSeekSyncMode(self):
-        seek_modes = {
-            SeekSyncMode.DISABLED: self.tr("Disabled"),
-            SeekSyncMode.PERCENT: self.tr("Percent"),
-            SeekSyncMode.TIMECODE: self.tr("Timecode"),
-        }
-
-        _fill_combo_box(self.playlistSeekSyncMode, seek_modes)
-
-    def fill_streamingResolverPriority(self):
-        resolvers = {
-            URLResolver.STREAMLINK: "Streamlink",
-            URLResolver.YT_DLP: "yt-dlp",
-            URLResolver.DIRECT: self.tr("Direct"),
-        }
-
-        _fill_combo_box(self.streamingResolverPriority, resolvers)
-
-    def fill_videoAudioMode(self):
-        modes = {
-            AudioChannelMode.UNSET: translate("Audio Mode", "Original"),
-            AudioChannelMode.STEREO: translate("Audio Mode", "Stereo"),
-            AudioChannelMode.RSTEREO: translate("Audio Mode", "Reverse Stereo"),
-            AudioChannelMode.LEFT: translate("Audio Mode", "Left"),
-            AudioChannelMode.RIGHT: translate("Audio Mode", "Right"),
-            AudioChannelMode.DOLBYS: translate("Audio Mode", "Dolby Surround"),
-            AudioChannelMode.HEADPHONES: translate("Audio Mode", "Headphones"),
-            AudioChannelMode.MONO: translate("Audio Mode", "Mono"),
-        }
-
-        _fill_combo_box(self.videoAudioMode, modes)
-
-    def driver_selected(self, idx):
-        driver_id = self.playerVideoDriver.itemData(idx)
-
-        if driver_id in VIDEO_DRIVERS_MULTIPROCESS:
-            self.playerVideoDriverPlayers.setDisabled(False)
-        else:
-            self.playerVideoDriverPlayers.setDisabled(True)
+    # loading and saving
 
     def load_settings(self):
-        elements_value_set_fun = {
-            QCheckBox: lambda e, v: e.setChecked(v),
-            QSpinBox: lambda e, v: e.setValue(v),
-            QLineEdit: lambda e, v: e.setText(v),
-            QComboBox: _set_combo_box,
-            LanguageList: lambda e, v: e.setValue(v),
-            ResolverPatternsList: lambda e, v: e.setDataRows(v),
-        }
+        for form in self.forms.values():
+            form.set_values({key: Settings().get(key) for key in form.keys()})
 
-        for setting, element in self.settings_map.items():
-            setting_value = Settings().get(setting)
+        self.cookiesList.set_jar(cookie_store().jar)
 
-            try:
-                set_function = elements_value_set_fun[type(element)]
-            except KeyError:
-                raise ValueError(f"No element decoder for {setting}")
-
-            set_function(element, setting_value)
+        self.cache_mode_selected()
+        self.mpv_conf_switched()
+        self.video_driver_selected()
+        self.update_reset_page()
 
     def save_settings(self):
-        elements_value_read_attr = {
-            QCheckBox: "isChecked",
-            QSpinBox: "value",
-            QLineEdit: "text",
-            QComboBox: "currentData",
-            LanguageList: "value",
-            ResolverPatternsList: "rows_data",
-        }
+        for form in self.forms.values():
+            for key, change in form.persistence_result().items():
+                if isinstance(change, SetValue):
+                    Settings().set(key, change.value)
+                else:
+                    Settings().reset(key)
 
-        for setting, element in self.settings_map.items():
-            if not element.isEnabled():
-                continue
+        self.save_cookies()
 
-            try:
-                value_attr = elements_value_read_attr[type(element)]
-            except KeyError:
-                raise ValueError(f"No element decoder for {setting}")
+    def save_cookies(self):
+        """Put the jar the page is showing on the disk.
 
-            new_value = getattr(element, value_attr)()
+        Left until now on purpose: an import or a removal is staged in
+        the widget, so Cancel undoes it the way it undoes anything else
+        in this dialog.
+        """
 
-            Settings().set(setting, new_value)
+        store = cookie_store()
+        jar = self.cookiesList.jar
+
+        if jar is None:
+            if not store.is_empty:
+                store.clear()
+            return
+
+        if not same_cookies(jar, store.jar):
+            store.save(jar)
+
+    def is_screenshot_template_valid(self):
+        template = self.widget("screenshots/filename_template")
+
+        unknown = unknown_specifiers(template.text())
+
+        if not unknown:
+            return True
+
+        QCustomMessageBox.warning(
+            self,
+            translate("SettingsDialog", "Screenshots"),
+            #: SPECIFIERS is the %-codes in the screenshot file name that mean nothing,
+            #: as "%q"
+            translate(
+                "SettingsDialog", "Unknown specifiers in the file name: {SPECIFIERS}"
+            ).format(SPECIFIERS=", ".join(unknown)),
+            #: keep "%%" as it is: it is what is typed in the file name
+            info=translate("SettingsDialog", "Write %% for a percent sign."),
+        )
+
+        self.show_page_of("screenshots/filename_template")
+        self.form_of("screenshots/filename_template").point_to(
+            "screenshots/filename_template"
+        )
+
+        return False
 
     def accept(self):
+        if not self.is_screenshot_template_valid():
+            return
+
         self.save_settings()
 
         super().accept()
+
+    # what the buttons do
+
+    def run_youtube_checkup(self):
+        """Resolve a real link the way playback would, step by step.
+
+        It lives on this page rather than beside the cookies because
+        two of its six steps are about cookies and the other four are
+        about whether a link resolves at all, which is what this page
+        is for. The runtime it can report as missing is set here too.
+
+        Every setting it uses is read off the pages rather than out of
+        the store: the point is to try what is on screen, which may be
+        a runtime folder just typed, a proxy just changed, or an import
+        of cookies nobody has pressed OK on yet.
+        """
+
+        # yt-dlp and streamlink are slow to import, and the settings dialog
+        # is imported at startup
+        from gridplayer.utils.ytdlp_checkup import YouTubeCheckup
+
+        checkup = YouTubeCheckup(
+            jar=self.cookiesList.jar,
+            are_cookies_enabled=self.value("cookies/enabled"),
+            js_runtime_path=self.value("streaming/js_runtime_path"),
+            net_opts=self.network_opts_on_page,
+        )
+
+        CheckupDialog(self, checkup).exec()
+
+    def run_network_checkup(self):
+        """Try the network settings as the page has them now.
+
+        Read off the widgets rather than out of the store, for the same
+        reason the cookies test is: what somebody wants tried is what
+        they have just typed, and they have not pressed OK yet.
+        """
+
+        # slow to import for the same reason as the YouTube one
+        from gridplayer.utils.network_checkup import NetworkCheckup
+
+        CheckupDialog(self, NetworkCheckup(self.network_opts_on_page)).exec()
+
+    @property
+    def network_opts_on_page(self):
+        """The Network page as the settings it would be saved as."""
+
+        return opts_for(
+            proxy_mode=self.value("network/proxy_mode"),
+            proxy_url=self.value("network/proxy_url"),
+            user_agent=self.value("network/user_agent"),
+            force_ipv4=self.value("network/force_ipv4"),
+            timeout=self.value("network/timeout"),
+            verify_tls=self.value("network/verify_tls"),
+        )
+
+    def cookie_import_failed(self, message):
+        QCustomMessageBox.critical(self, translate("Dialog", "Error"), message)
+
+    def show_cookies_howto(self):
+        """Explain the export in a box of its own.
+
+        The Cookies page is mostly table, and the table stops being a
+        table below about 125px. A procedure long enough to be worth
+        reading does not fit in what is left, and translations run
+        longer than the English it would have been measured against.
+        """
+
+        howto = translate(
+            "SettingsDialog - Cookies",
+            "<p>Export from a private window, and close it when you are"
+            " done:</p>"
+            "<ol>"
+            "<li>Open a private browsing window and log in to the site.</li>"
+            "<li>In the same tab, go to a page that will not keep talking to"
+            " the site, such as <tt>/robots.txt</tt>.</li>"
+            "<li>Export the site's cookies with a cookies.txt browser"
+            " extension.</li>"
+            "<li>Close the window <b>without logging out</b>. Logging out kills"
+            " the session you just exported.</li>"
+            "<li>Import the file here, or paste it.</li>"
+            "</ol>"
+            "<p>Sites like YouTube rotate cookies on open tabs. Export from"
+            " your normal session, keep browsing, and your copy goes stale,"
+            " usually within hours. A private window you never reopen has"
+            " nothing left to rotate them.</p>"
+            '<p><a href="{README}">Full instructions</a> &middot;'
+            ' <a href="{FAQ}">yt-dlp FAQ</a></p>',
+        ).format(README=COOKIES_README_URL, FAQ=COOKIES_FAQ_URL)
+
+        QCustomMessageBox.information(
+            self,
+            translate("SettingsDialog - Cookies", "Cookies", "Header"),
+            translate("SettingsDialog - Cookies", "How to export cookies"),
+            info=howto,
+        )
+
+    def show_mpv_output_help(self):
+        """What each of MPV's outputs does and when to pick it, which a name
+        can't say and a tooltip has no room for. One table for Windows, one for
+        macOS, which has no Direct, one for Linux, where Direct takes X11."""
+
+        if env.IS_WINDOWS:
+            help_text = translate(
+                "SettingsDialog",
+                "<table cellspacing='0' cellpadding='4'>"
+                "<tr><td></td><td><b>Frames go</b></td><td><b>CPU</b></td>"
+                "<td><b>VRAM</b></td><td><b>Resizing</b></td></tr>"
+                "<tr><td><b>Copy</b></td>"
+                "<td>OpenGL &rarr; RAM &rarr; GridPlayer</td>"
+                "<td>more</td><td>high</td><td>smooth</td></tr>"
+                "<tr><td><b>Shared</b></td>"
+                "<td>OpenGL &rarr; GridPlayer</td>"
+                "<td>depends on GPU</td><td>high</td><td>smooth</td></tr>"
+                "<tr><td><b>Direct</b></td>"
+                "<td>Direct3D 11 &rarr; own window</td>"
+                "<td>least</td><td>least</td><td>edges flicker</td></tr>"
+                "</table>"
+                "<p>OpenGL costs more to decode on the GPU: &asymp;150 MB more VRAM"
+                " per video on NVIDIA, a CPU copy per frame on AMD and Intel.</p>"
+                "<p><b>Use Direct.</b> For smooth resizing: Copy, or Shared where it's"
+                " lighter (not on NVIDIA).</p>",
+            )
+        elif env.IS_MACOS:
+            help_text = translate(
+                "SettingsDialog",
+                "<table cellspacing='0' cellpadding='4'>"
+                "<tr><td></td><td><b>Frames go</b></td><td><b>CPU</b></td></tr>"
+                "<tr><td><b>Copy</b></td>"
+                "<td>OpenGL &rarr; RAM &rarr; GridPlayer</td>"
+                "<td>more</td></tr>"
+                "<tr><td><b>Shared</b></td>"
+                "<td>OpenGL &rarr; GridPlayer</td>"
+                "<td>less</td></tr>"
+                "</table>"
+                "<p><b>Use Shared</b>, or Copy if it misbehaves.</p>",
+            )
+        else:
+            help_text = translate(
+                "SettingsDialog",
+                "<table cellspacing='0' cellpadding='4'>"
+                "<tr><td></td><td><b>Frames go</b></td><td><b>CPU</b></td></tr>"
+                "<tr><td><b>Copy</b></td>"
+                "<td>OpenGL &rarr; RAM &rarr; GridPlayer</td>"
+                "<td>more</td></tr>"
+                "<tr><td><b>Shared</b></td>"
+                "<td>OpenGL &rarr; GridPlayer</td>"
+                "<td>less</td></tr>"
+                "<tr><td><b>Direct</b></td>"
+                "<td>OpenGL &rarr; own window</td>"
+                "<td>less</td></tr>"
+                "</table>"
+                "<p><b>Use Shared</b>, or Copy if it misbehaves. Direct is about the"
+                " same as Shared, and works only with X11.</p>",
+            )
+
+        QCustomMessageBox.information(
+            self,
+            translate("SettingsDialog", "Video output"),
+            translate("SettingsDialog", "Which video output to pick"),
+            info=help_text,
+        )
+
+    def show_screenshot_template_help(self):
+        """The specifiers, in a box of their own.
+
+        Seven of them with what each gives is a table, and a table does not
+        go in a tooltip anyone can read or under a field on a page that is
+        already full. See gridplayer.utils.screenshots for what they do.
+        """
+
+        help_text = translate(
+            "SettingsDialog",
+            "<p>The file name is made from the format, with these replaced:</p>"
+            "<table cellspacing='0' cellpadding='3'>"
+            "<tr><td><tt>%f</tt></td><td>video name</td></tr>"
+            "<tr><td><tt>%F</tt></td><td>video name without extension</td></tr>"
+            "<tr><td><tt>%p</tt></td><td>position in the video, 01-02-03</td></tr>"
+            "<tr><td><tt>%P</tt></td>"
+            "<td>position in the video with milliseconds, 01-02-03.456</td></tr>"
+            "<tr><td><tt>%n</tt></td>"
+            "<td>number, 0001 and up, the first one not taken yet</td></tr>"
+            "<tr><td><tt>%D</tt></td><td>date, 2026-09-24</td></tr>"
+            "<tr><td><tt>%T</tt></td>"
+            "<td>date and time, 2026-09-24_13-05-09</td></tr>"
+            "<tr><td><tt>%tY</tt></td><td>year, 2026</td></tr>"
+            "<tr><td><tt>%ty</tt></td><td>year, 26</td></tr>"
+            "<tr><td><tt>%tm</tt></td><td>month, 09</td></tr>"
+            "<tr><td><tt>%td</tt></td><td>day, 24</td></tr>"
+            "<tr><td><tt>%tH</tt></td><td>hour, 13</td></tr>"
+            "<tr><td><tt>%tM</tt></td><td>minute, 05</td></tr>"
+            "<tr><td><tt>%tS</tt></td><td>second, 09</td></tr>"
+            "<tr><td><tt>%%</tt></td><td>a percent sign</td></tr>"
+            "</table>"
+            "<p>For example:</p>"
+            "<table cellspacing='0' cellpadding='3'>"
+            "<tr><td><tt>%F_%P</tt></td><td><tt>clip_00-01-02.345.png</tt></td></tr>"
+            "<tr><td><tt>%D_%n</tt></td>"
+            "<td><tt>2026-09-24_0001.png</tt></td></tr>"
+            "<tr><td><tt>%F %T</tt></td>"
+            "<td><tt>clip 2026-09-24_13-05-09.png</tt></td></tr>"
+            "</table>"
+            "<p>Without <tt>%n</tt>, a name that is taken gets a number"
+            " in brackets after it. Characters a file name can't have are"
+            " replaced with <tt>_</tt>. Leave the format empty to go back to"
+            " <tt>%F_%P</tt>.</p>",
+        )
+
+        QCustomMessageBox.information(
+            self,
+            translate("SettingsDialog", "Screenshots"),
+            translate("SettingsDialog", "Screenshot file name format"),
+            info=help_text,
+        )
+
+    # folders and the cache
+
+    def open_cache_dir(self):
+        folder = cache.cache_root()
+
+        # opened before anything was kept there, as an empty folder
+        folder.mkdir(parents=True, exist_ok=True)
+
+        open_folder(folder)
+
+    def open_mpv_conf(self):
+        path = conf.conf_path()
+
+        try:
+            if not path.exists():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(conf.TEMPLATE, encoding="utf-8")
+        except OSError as e:
+            QCustomMessageBox.warning(
+                self,
+                "mpv.conf",
+                translate("SettingsDialog", "Couldn't make mpv.conf"),
+                info=html.escape(str(e)),
+            )
+            return
+
+        # no program for .conf files: the file picked out in its folder
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
+            self._mpv_conf_revealer = FolderRevealer(self)
+            self._mpv_conf_revealer.show(path)
+
+    def check_mpv_conf(self):
+        if not conf.conf_path().exists():
+            QCustomMessageBox.information(
+                self,
+                "mpv.conf",
+                translate("SettingsDialog", "There's no mpv.conf yet"),
+                info=translate("SettingsDialog", "Click Open to make one."),
+            )
+            return
+
+        is_direct = session_video_driver(
+            Settings().get("player/video_driver")
+        ) == VideoDriver.MPV_HW and is_mpv_window_output(
+            Settings().get("player/mpv_output")
+        )
+
+        try:
+            checked = conf.check_conf(load_mpv(), is_direct)
+        except OSError:
+            checked = None
+
+        if checked is None:
+            QCustomMessageBox.warning(
+                self,
+                "mpv.conf",
+                translate("SettingsDialog", "Couldn't start MPV to check it"),
+            )
+            return
+
+        taken, skipped = checked
+
+        if not skipped:
+            QCustomMessageBox.information(
+                self,
+                "mpv.conf",
+                #: COUNT is how many options mpv.conf has
+                translate("SettingsDialog", "All options can be used: {COUNT}").format(
+                    COUNT=taken
+                ),
+            )
+            return
+
+        reasons = {
+            #: why a line of mpv.conf is not used, in brackets after the line
+            conf.Skip.NOT_AN_OPTION: translate("SettingsDialog", "not an option"),
+            #: why a line of mpv.conf is not used, in brackets after the line
+            conf.Skip.UNKNOWN: translate("SettingsDialog", "not an mpv option"),
+            #: why a line of mpv.conf is not used, in brackets after the line
+            conf.Skip.BAD_VALUE: translate(
+                "SettingsDialog", "mpv won't take this value"
+            ),
+            #: why a line of mpv.conf is not used, in brackets after the line
+            conf.Skip.APP_OWN: translate(
+                "SettingsDialog", "GridPlayer sets this itself"
+            ),
+            #: why a line of mpv.conf is not used, in brackets after the line
+            conf.Skip.DIRECT_ONLY: translate(
+                "SettingsDialog", "only with Direct video output"
+            ),
+            #: why a line of mpv.conf is not used, in brackets after the line
+            conf.Skip.PROFILE: translate("SettingsDialog", "profiles aren't used"),
+        }
+        #: a line of mpv.conf that is not used: its number, its text, and why
+        line_text = translate("SettingsDialog", "Line {LINE}: {TEXT} ({REASON})")
+        lines = "<br>".join(
+            line_text.format(
+                LINE=line.number,
+                TEXT=f"<code>{html.escape(line.text)}</code>",
+                REASON=reasons[line.why],
+            )
+            for line in skipped
+        )
+
+        QCustomMessageBox.information(
+            self,
+            "mpv.conf",
+            translate(
+                "SettingsDialog", "Options used: {TAKEN}. Lines skipped: {SKIPPED}."
+            ).format(TAKEN=taken, SKIPPED=len(skipped)),
+            info=lines,
+        )
+
+    def open_data_dir(self):
+        """The folder rather than the log file that used to be opened.
+
+        The log is in there and named for what it is, so nothing is lost
+        by stopping one short of it, and the folder is now somewhere a
+        person is sent for reasons of their own: it is where a
+        JavaScript runtime goes on the packages that cannot see one
+        installed anywhere else. See gridplayer.utils.js_runtime.
+        """
+
+        open_folder(get_app_data_dir())
+
+    def measure_cache(self, first=None):
+        """What the cache comes to, put beside Clear once it is known.
+
+        On a thread of its own, after whatever is to be done first: a
+        large cache is a lot of files to look over, or to delete.
+        """
+
+        def work():
+            if first is not None:
+                first()
+
+            size = cache.kept_bytes()
+
+            # the dialog may have gone meanwhile
+            with contextlib.suppress(RuntimeError):
+                self.cache_measured.emit(size)
+
+        threading.Thread(target=work, name="cache size", daemon=True).start()
+
+    def clear_cache(self):
+        """Cleared at once rather than on OK: nothing is lost but what
+        would be downloaded again."""
+
+        self.cacheClear.setEnabled(False)
+        #: in place of the cache's size while it is emptied
+        self.cacheSize.setText(translate("SettingsDialog", "Clearing..."))
+
+        self.measure_cache(first=cache.clear)
+
+    def show_cache_size(self, size):
+        self.cacheClear.setEnabled(size > 0)
+
+        if size == 0:
+            #: the cache's size when it is empty
+            self.cacheSize.setText(translate("SettingsDialog", "Nothing"))
+            return
+
+        megabytes = QLocale().toString(max(size / cache.MB, 0.1), "f", 1)
+
+        self.cacheSize.setText(
+            translate("SettingsDialog", "{SIZE} MB").format(SIZE=megabytes)
+        )

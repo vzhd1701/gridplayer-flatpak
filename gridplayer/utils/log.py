@@ -6,8 +6,8 @@ import pprint
 import sys
 from pathlib import Path
 
-from PyQt5 import Qt
-from PyQt5.QtWidgets import QStyleFactory
+from PyQt6.QtCore import qVersion
+from PyQt6.QtWidgets import QStyleFactory
 
 from gridplayer.params import env
 from gridplayer.version import __display_name__, __version__
@@ -30,7 +30,8 @@ def log_environment():
         f"OS Ver: {platform.version()}",
         f"OS Release: {platform.release()}",
         f"Python: {platform.python_version()}",
-        f"Qt: {Qt.qVersion()}",
+        f"Qt: {qVersion()}",
+        f"Qt platform: {env.QT_PLATFORM}" if env.QT_PLATFORM else "",
         f"MP Start method: {multiprocessing.get_start_method()}",
         f"is_pyinstaller_frozen: {env.IS_PYINSTALLER}",
         f"_MEIPASS: {sys._MEIPASS}" if env.IS_PYINSTALLER else "",

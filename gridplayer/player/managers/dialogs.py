@@ -1,6 +1,7 @@
-from PyQt5.QtCore import pyqtSlot
+from PyQt6.QtCore import pyqtSlot
 
 from gridplayer.dialogs.about import AboutDialog
+from gridplayer.dialogs.add_choice import show_failed
 from gridplayer.dialogs.messagebox import QCustomMessageBox
 from gridplayer.player.managers.base import ManagerBase
 from gridplayer.utils.qt import translate
@@ -10,9 +11,14 @@ class DialogsManager(ManagerBase):
     @property
     def commands(self):
         return {
-            "about": lambda: AboutDialog(self.parent()).exec_(),
+            "about": self.about,
             "warning": self.warning,
         }
+
+    def about(self):
+        dialog = AboutDialog(self.parent())
+        dialog.exec()
+        dialog.deleteLater()
 
     @pyqtSlot(str)
     def error(self, message):
@@ -23,3 +29,7 @@ class DialogsManager(ManagerBase):
         QCustomMessageBox.warning(
             self.parent(), translate("Dialog", "Warning"), message
         )
+
+    @pyqtSlot(object, bool)
+    def failed(self, failed, is_nothing_added):
+        show_failed(failed, is_nothing_added, self.parent())

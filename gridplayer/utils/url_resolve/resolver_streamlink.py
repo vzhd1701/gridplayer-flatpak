@@ -1,3 +1,4 @@
+import logging
 from functools import cached_property
 
 from streamlink import NoPluginError, PluginError, Streamlink
@@ -6,8 +7,10 @@ from streamlink.stream.hls import HLSStream, MuxedHLSStream
 
 from gridplayer.models.stream import HashableDict, Stream, Streams, StreamSessionOpts
 from gridplayer.settings import Settings
+from gridplayer.utils.network import configure_session
+from gridplayer.utils.network_errors import log_failure
 from gridplayer.utils.url_resolve.resolver_base import ResolverBase
-from gridplayer.utils.url_resolve.static import NoResolverPlugin
+from gridplayer.utils.url_resolve.static import NoResolverPlugin, ResolverFailed
 from gridplayer.utils.url_resolve.stream_detect import (
     is_hls_live_stream,
     is_http_live_stream,
@@ -56,7 +59,15 @@ class StreamlinkResolver(ResolverBase):
 
     @cached_property
     def _session(self) -> Streamlink:
-        return Streamlink()
+        session = Streamlink()
+
+        configure_session(session)
+
+        # carried on into every stream's session headers, so the proxy
+        # fetches the stream the same way
+        session.http.headers.update(self.headers)
+
+        return session
 
     @cached_property
     def _plugin(self) -> Plugin:
@@ -80,9 +91,8 @@ class StreamlinkResolver(ResolverBase):
         try:
             streams = self._plugin.streams(stream_types=self._stream_types)
         except PluginError as e:
-            self._log.warning(f"Streamlink - plugin error [{e}]")
-            self._log.debug("Traceback", exc_info=e)
-            raise NoResolverPlugin
+            log_failure(self._log, "Streamlink - plugin error", e, logging.WARNING)
+            raise ResolverFailed from e
 
         if not streams:
             self._log.debug("Streamlink - no streams found")
@@ -170,8 +180,34 @@ class StreamlinkResolver(ResolverBase):
             url=src_stream.url,
             protocol=protocol,
             is_audio_only=is_audio_only,
+            language=_stream_media(src_stream, "language"),
+            is_original_language=bool(_stream_media(src_stream, "default")),
             session=StreamSessionOpts(
                 service=self._service_id,
                 session_headers=HashableDict(self._session.http.headers),
             ),
         )
+
+
+def _stream_media(src_stream, attribute: str):
+    """What the master playlist said about this rendition, if anything.
+
+    A substream keeps a reference to the playlist it was listed in, which
+    is the only place its #EXT-X-MEDIA entry survives. DEFAULT=YES is the
+    nearest thing HLS has to naming an original: it is the rendition to
+    play when the viewer asked for nothing in particular.
+    """
+
+    multivariant = getattr(src_stream, "multivariant", None)
+
+    if multivariant is None:
+        return None
+
+    return next(
+        (
+            getattr(media, attribute, None)
+            for media in multivariant.media
+            if media.uri and media.uri == src_stream.url
+        ),
+        None,
+    )

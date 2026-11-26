@@ -2,14 +2,17 @@ import sys
 from typing import NamedTuple
 
 from pydantic.version import VERSION as PYDANTIC_VERSION
-from PyQt5.Qt import PYQT_VERSION_STR
-from PyQt5.QtCore import qVersion
-from PyQt5.QtGui import QIcon
-from PyQt5.QtWidgets import QDialog
-from streamlink import __version__ as STREAMLINK_VERSION
-from yt_dlp.version import __version__ as YT_DLP_VERSION
+from PyQt6.QtCore import PYQT_VERSION_STR, QSize, Qt, qVersion
+from PyQt6.QtGui import QFont, QIcon
+from PyQt6.QtWidgets import (
+    QDialog,
+    QHBoxLayout,
+    QLabel,
+    QLayout,
+    QTextBrowser,
+    QVBoxLayout,
+)
 
-from gridplayer.dialogs.about_dialog_ui import Ui_AboutDialog
 from gridplayer.params import env
 from gridplayer.params.languages import LANGUAGES
 from gridplayer.version import (
@@ -32,13 +35,59 @@ class Attribution(NamedTuple):
     url: str
 
 
-class AboutDialog(QDialog, Ui_AboutDialog):
+class AboutDialog(QDialog):
     def __init__(self, parent):
+        # imported here and not at the top: streamlink and yt-dlp take a
+        # good third of a second to import, which startup shouldn't wait on
+        from streamlink import __version__ as STREAMLINK_VERSION
+        from yt_dlp.version import __version__ as YT_DLP_VERSION
+
+        from gridplayer.utils.percent_re import untangle_percent_re
+
+        # yt-dlp patches urllib3 as it is imported; see utils/percent_re.py
+        untangle_percent_re()
+
+        try:
+            from curl_cffi import __version__ as CURL_CFFI_VERSION
+        except ImportError:
+            # an extra of yt-dlp's, not there where it has no wheel to install from
+            CURL_CFFI_VERSION = None
+
         super().__init__(parent)
 
-        self.setupUi(self)
+        self.setWindowTitle(self.tr("About"))
 
-        self.logo.setPixmap(QIcon(":/icons/main_ico_big.svg").pixmap(self.logo.size()))
+        self.logo = QLabel(self)
+        self.logo.setFixedSize(QSize(250, 250))
+
+        self.name = QLabel(self)
+        self.name.setFont(self._name_font())
+        self.name.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.version = QLabel(self)
+        self.version.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.info = QLabel(self)
+        self.info.setTextFormat(Qt.TextFormat.RichText)
+        self.info.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.info.setWordWrap(True)
+        self.info.setOpenExternalLinks(True)
+
+        self.attributions_title = QLabel(
+            self.tr("This software was built using:"), self
+        )
+        self.attributions_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.attributions_title.setWordWrap(True)
+
+        self.attributions_box = QTextBrowser(self)
+        self.attributions_box.setMinimumSize(QSize(350, 200))
+        self.attributions_box.setMaximumHeight(200)
+        self.attributions_box.setOpenExternalLinks(True)
+
+        self._ui_setup()
+
+        logo_icon = QIcon(str(env.RESOURCES_DIR / "icons" / "main_ico_big.svg"))
+        self.logo.setPixmap(logo_icon.pixmap(self.logo.size()))
 
         self.name.setText(__display_name__)
         self.version.setText(
@@ -88,6 +137,21 @@ class AboutDialog(QDialog, Ui_AboutDialog):
                     "GPL 2.0 or later",
                     "https://www.videolan.org/",
                 ),
+                # the builds shipped are mpv's GPL ones, FFmpeg's too
+                Attribution(
+                    "MPV",
+                    env.MPV_VERSION,
+                    "mpv contributors",
+                    "GPL 2.0 or later",
+                    "https://mpv.io/",
+                ),
+                Attribution(
+                    "FFmpeg",
+                    None,
+                    "FFmpeg developers",
+                    "GPL 2.0 or later",
+                    "https://ffmpeg.org/",
+                ),
             ],
             "python": [
                 Attribution(
@@ -103,6 +167,13 @@ class AboutDialog(QDialog, Ui_AboutDialog):
                     "Olivier Aubert",
                     "GPL 2.0 and LGPL 2.1",
                     "https://github.com/oaubert/python-vlc",
+                ),
+                Attribution(
+                    "python-mpv",
+                    env.MPV_PYTHON_VERSION,
+                    "jaseg",
+                    "GPL 2.0 or later, or LGPL 2.1 or later",
+                    "https://github.com/jaseg/python-mpv",
                 ),
                 Attribution(
                     "pydantic",
@@ -156,21 +227,71 @@ class AboutDialog(QDialog, Ui_AboutDialog):
                     "https://github.com/lipis/flag-icons",
                 ),
             ],
+            # the segments skipped and marked in YouTube videos
+            "data": [
+                Attribution(
+                    "SponsorBlock",
+                    None,
+                    "Ajay Ramachandran and contributors",
+                    "CC BY-NC-SA 4.0",
+                    "https://sponsor.ajay.app/",
+                ),
+            ],
         }
 
+        if CURL_CFFI_VERSION is not None:
+            attributions["python"].append(
+                Attribution(
+                    "curl_cffi",
+                    CURL_CFFI_VERSION,
+                    "lexiforest",
+                    "MIT License",
+                    "https://github.com/lexiforest/curl_cffi",
+                )
+            )
+
+        # tr() kept out of the f-strings, where pylupdate5 cannot see it
         attributions_txt = [
             "<style>p, h3 {text-align: center;}</style>",
-            f"<h3>{self.tr('Core')}</h3>",
+            "<h3>" + self.tr("Core") + "</h3>",
             self.generate_attributions(attributions["core"]),
-            f"<h3>{self.tr('Python packages')}</h3>",
+            "<h3>" + self.tr("Python packages") + "</h3>",
             self.generate_attributions(attributions["python"]),
-            f"<h3>{self.tr('Graphics')}</h3>",
+            "<h3>" + self.tr("Graphics") + "</h3>",
             self.generate_attributions(attributions["gui"]),
-            f"<h3>{self.tr('Translations')}</h3>",
+            "<h3>" + self.tr("Data") + "</h3>",
+            self.generate_attributions(attributions["data"]),
+            "<h3>" + self.tr("Translations") + "</h3>",
             self.generate_attributions_translations(),
         ]
 
-        self.attributionsBox.setText("\n".join(attributions_txt))
+        self.attributions_box.setText("\n".join(attributions_txt))
+
+    def _ui_setup(self):
+        logo_row = QHBoxLayout()
+        logo_row.addStretch()
+        logo_row.addWidget(self.logo)
+        logo_row.addStretch()
+
+        layout = QVBoxLayout(self)
+        layout.setSizeConstraint(QLayout.SizeConstraint.SetFixedSize)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(12)
+
+        layout.addLayout(logo_row)
+        layout.addWidget(self.name)
+        layout.addWidget(self.version)
+        layout.addWidget(self.info)
+        layout.addWidget(self.attributions_title)
+        layout.addWidget(self.attributions_box)
+
+    @staticmethod
+    def _name_font():
+        font = QFont()
+        font.setPointSize(16)
+        font.setBold(True)
+
+        return font
 
     def generate_attributions(self, attributions: list[Attribution]):
         attributions_txt = []
